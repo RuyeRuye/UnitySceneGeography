@@ -2,6 +2,22 @@
 
 All notable changes to this package are documented here.
 
+## [0.1.1] - Unreleased
+
+### Added
+
+- GeoAnchor resolved-coordinate previews in Inspectors and workbench object details, with WGS84 / GCJ-02 / BD-09 output and selectable latitude, longitude and height text. Heights remain in meters and are shown with three decimal places; calculations retain double precision. Coordinate preview and baking tools are grouped in a default-collapsed foldout.
+- Edit-mode offset baking into the Anchor's original horizontal coordinate type and height reference, with one-step Undo and prefab override support. Baking replaces the coordinate and clears all three offsets after successful conversion, without moving the Transform or changing calibration.
+
+### Changed
+
+- GeoOrientation uses one exclusive Source selector: Heading, GeoTarget, WorldTarget or TransformTarget. Inspectors and workbench views show only inputs relevant to the selected source.
+- GeoCoordinateSettings fields are displayed inline at the surrounding field level in both IMGUI and UI Toolkit, with height-reference validation and conditional field availability.
+
+### API compatibility
+
+- Direct component field access changes from `GeoOrientation.kind` / `useTransformTarget` to `GeoOrientation.source` using `GeoOrientationSource`. Existing serialized settings migrate automatically. `SetRequest`, `SetTransformTarget`, `GeoOrientationRequest` and `GeoOrientationKind` retain their existing roles; numeric orientation requests remain independent of scene objects.
+
 ## [0.1.0] - Unreleased
 
 Initial public release preparation.

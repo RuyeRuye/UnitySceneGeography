@@ -6,11 +6,12 @@ namespace SceneGeography
 {
     /// <summary>根据地理航向或目标绑定 Transform 世界旋转；默认 +Z 前、+Y 上，先地理旋转再乘模型修正。</summary>
     [DisallowMultipleComponent]
-    public sealed class GeoOrientation : GeoBindingBehaviour
+    public sealed class GeoOrientation : GeoBindingBehaviour, ISerializationCallbackReceiver
     {
-        /// <summary>朝向来源。勾选 Use Transform Target 时由 Transform 目标覆盖。</summary>
-        [Tooltip("Orientation source. Use Transform Target overrides this when enabled.")]
-        public GeoOrientationKind kind = GeoOrientationKind.Heading;
+        /// <summary>场景朝向来源：固定航向、地理目标、固定世界位置或追踪 Transform。</summary>
+        [Tooltip("Orientation source: fixed heading, geographic target, fixed world position, or tracked Transform.")]
+        [FormerlySerializedAs("kind")]
+        public GeoOrientationSource source = GeoOrientationSource.Heading;
 
         /// <summary>航向角：北 0、东 90、南 180、西 270 度，仅 Heading 模式使用。</summary>
         [Tooltip("Heading in degrees: north 0, east 90, south 180, west 270. Used only in Heading mode.")]
@@ -28,9 +29,9 @@ namespace SceneGeography
         [Tooltip("Continuously tracked scene target. Destruction preserves the last rotation and reports an error; no fallback target is selected.")]
         public Transform transformTarget;
 
-        /// <summary>启用时优先使用 Transform Target，Kind 和其他来源暂不生效。</summary>
-        [Tooltip("Use Transform Target instead of Kind and other sources while enabled.")]
-        public bool useTransformTarget;
+        // Migrate the old serialized override without exposing a second source selector.
+        [SerializeField, HideInInspector]
+        bool useTransformTarget;
 
         /// <summary>Horizontal 投影到参考 Up 的水平面；Full3D 保留高度差。固定航向模式不使用。</summary>
         [Tooltip("Horizontal projects onto the reference Up-horizontal plane. Full3D retains height differences. Not used for fixed heading.")]
@@ -65,6 +66,19 @@ namespace SceneGeography
         Matrix4x4 previousParent;
         protected override int BindingPhase => 1;
 
+        void ISerializationCallbackReceiver.OnBeforeSerialize()
+        {
+        }
+
+        void ISerializationCallbackReceiver.OnAfterDeserialize()
+        {
+            if (useTransformTarget)
+            {
+                source = GeoOrientationSource.TransformTarget;
+                useTransformTarget = false;
+            }
+        }
+
         /// <summary>配置绑定的 Reference 与业务输入，标记下一次同步更新；非法参数抛出异常。</summary>
         public void Configure(GeoReference reference, GeoOrientationRequest value, Quaternion correction)
         {
@@ -91,9 +105,9 @@ namespace SceneGeography
                 throw new ArgumentException("Specify an orientation request.");
             }
 
-            kind = value.Kind;
+            source = (GeoOrientationSource)value.Kind;
             headingDegrees = value.Heading.Degrees;
-            if (kind == GeoOrientationKind.GeoTarget)
+            if (source == GeoOrientationSource.GeoTarget)
             {
                 targetCoordinate = GeoCoordinateSettings.From(value.TargetGeo);
             }
@@ -117,7 +131,7 @@ namespace SceneGeography
             }
 
             transformTarget = target;
-            useTransformTarget = true;
+            source = GeoOrientationSource.TransformTarget;
             lookMode = mode;
             yawOffsetDegrees = offset.YawDegrees;
             pitchUpOffsetDegrees = offset.PitchUpDegrees;
@@ -138,7 +152,7 @@ namespace SceneGeography
             try
             {
                 var offset = new GeoRotationOffset(yawOffsetDegrees, pitchUpOffsetDegrees, rollClockwiseOffsetDegrees);
-                if (useTransformTarget)
+                if (source == GeoOrientationSource.TransformTarget)
                 {
                     if (transformTarget == null)
                     {
@@ -150,15 +164,15 @@ namespace SceneGeography
                     return true;
                 }
 
-                switch (kind)
+                switch (source)
                 {
-                    case GeoOrientationKind.Heading:
+                    case GeoOrientationSource.Heading:
                         value = GeoOrientationRequest.ForHeading(GeoHeading.FromDegrees(headingDegrees), offset);
                         break;
-                    case GeoOrientationKind.WorldTarget:
+                    case GeoOrientationSource.WorldTarget:
                         value = GeoOrientationRequest.ForWorldTarget(targetWorldPosition, lookMode, offset);
                         break;
-                    case GeoOrientationKind.GeoTarget:
+                    case GeoOrientationSource.GeoTarget:
                         if (targetCoordinate == null)
                         {
                             error = new GeoError(GeoErrorCode.InvalidConfiguration, "Target coordinate is missing.");
@@ -188,6 +202,7 @@ namespace SceneGeography
 
         /// <summary>使用当前配置立即更新一次世界旋转；失败保留原旋转。组件禁用时也可显式调用。</summary>
         public bool TryApply(out GeoError error) => TrySnapshot(out var s, out error) && Apply(s, out error);
+
         bool Apply(GeoReferenceSnapshot s, out GeoError error)
         {
             if (!Build(out var value, out error) || !GeoTransformUtility.Validate(transform, Reference, out error) ||
@@ -217,13 +232,13 @@ namespace SceneGeography
             }
 
             var parent = transform.parent == null ? Matrix4x4.identity : transform.parent.localToWorldMatrix;
-            bool moving = kind != GeoOrientationKind.Heading || useTransformTarget;
+            bool moving = source != GeoOrientationSource.Heading;
             if (Dirty || calibration != s.CalibrationVersion || rootVersion != s.RootPoseVersion ||
                 !GeoRootTransform.Same(parent, previousParent) ||
                 (moving &&
                 (transform.position != previousSource ||
                 (transformTarget != null && transformTarget.position != previousTarget) ||
-                (useTransformTarget && transformTarget == null))))
+                (source == GeoOrientationSource.TransformTarget && transformTarget == null))))
             {
                 Apply(s, out _);
             }

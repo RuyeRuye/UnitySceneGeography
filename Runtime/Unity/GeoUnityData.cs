@@ -46,6 +46,15 @@ namespace SceneGeography
         WorldTarget
     }
 
+    /// <summary>场景组件的朝向来源；TransformTarget 由组件解析为数值世界目标。</summary>
+    public enum GeoOrientationSource
+    {
+        Heading = 1,
+        GeoTarget = 2,
+        WorldTarget = 3,
+        TransformTarget = 4
+    }
+
     /// <summary>相对基础朝向的角度偏移；yaw 右转、pitch 抬头、roll 顺时针为正。</summary>
     public readonly struct GeoRotationOffset
     {

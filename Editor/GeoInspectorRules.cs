@@ -34,25 +34,9 @@ namespace SceneGeography.Editor
                 }
             }
 
-            if (target is GeoOrientation orientation)
+            if (target is GeoOrientation)
             {
-                bool transform = orientation.useTransformTarget;
-                switch (field)
-                {
-                    case "kind":
-                        return !transform;
-                    case "headingDegrees":
-                        return !transform && orientation.kind == GeoOrientationKind.Heading;
-                    case "targetCoordinate":
-                        return !transform && orientation.kind == GeoOrientationKind.GeoTarget;
-                    case "targetWorldPosition":
-                        return !transform && orientation.kind == GeoOrientationKind.WorldTarget;
-                    case "transformTarget":
-                        return transform;
-                    case "lookMode":
-                        return transform || orientation.kind == GeoOrientationKind.GeoTarget ||
-                    orientation.kind == GeoOrientationKind.WorldTarget;
-                }
+                return IsVisible(target, field);
             }
 
             if (target is GeoPositionReporter reporter)
@@ -65,6 +49,30 @@ namespace SceneGeography.Editor
                 if (field == "heightModelId")
                 {
                     return reporter.outputHeight == GeoHeightKind.Orthometric;
+                }
+            }
+
+            return true;
+        }
+
+        internal static bool IsVisible(Object target, string field)
+        {
+            if (target is GeoOrientation orientation)
+            {
+                switch (field)
+                {
+                    case "headingDegrees":
+                        return orientation.source == GeoOrientationSource.Heading;
+                    case "targetCoordinate":
+                        return orientation.source == GeoOrientationSource.GeoTarget;
+                    case "targetWorldPosition":
+                        return orientation.source == GeoOrientationSource.WorldTarget;
+                    case "transformTarget":
+                        return orientation.source == GeoOrientationSource.TransformTarget;
+                    case "lookMode":
+                        return orientation.source == GeoOrientationSource.GeoTarget ||
+                            orientation.source == GeoOrientationSource.WorldTarget ||
+                            orientation.source == GeoOrientationSource.TransformTarget;
                 }
             }
 

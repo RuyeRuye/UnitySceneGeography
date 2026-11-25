@@ -344,25 +344,32 @@ OnChange 不会持续纠正其他脚本对位置的修改；Continuous 会在每
 
 TryGetPlacement 可以读取并验证当前配置，不需要 Reference 已初始化，也不会写 Transform。没有可用映射时，Anchor 保留最后位置，并通过 HasAppliedPosition 和 LastError 表示状态。
 
+Anchor Inspector 和工作台的对象详情下方提供默认折叠的 **偏移后坐标（Resolved Coordinate）** 区域，展开后可查看最终坐标或合并偏移。可切换 WGS84、GCJ-02、BD-09 查看；经纬度与高度为可选择、可复制的只读文本，高度保留输入基准并明确标注。这里显示的是“原始 Coordinate + Offset”的配置目标，不是当前 Transform 的实测位置。计算使用 double 局部映射与标定原点固定的 ENU 轴，不会应用位置或自动初始化标定；映射不可用或转换超出支持区域时显示错误，不保留过期结果。
+
+**将偏移合并到坐标（Bake Offset into Coordinate）** 会按 Anchor 原来的水平坐标类型与高度基准，写回最终经度、纬度及高度，然后一次清零三个 Offset，支持一次 Undo 完整恢复。查看坐标类型不会改变合并使用的参考；计算全部成功前不修改配置。操作在转换精度范围内保持目标位置不变，不移动 Transform，在 Play 模式不可用；应用位置仍需单独点击 Apply Position Now。零偏移时不重复转换，避免累计往返误差；GCJ-02、BD-09 不保证逐位相同。
+
+所有坐标配置都直接展开，与组件外层字段保持相同缩进，不再增加内层折叠；目标坐标和标定控制点中的坐标也使用同样布局。“偏移后坐标”工具区仍保持独立、默认折叠。
+
+预览中的高度与相对零点椭球高仍以米为单位，显示 3 位小数（显示分辨率为 0.001 米），接近零的值显示为 `0.000`，避免负零或科学计数法。这只调整显示，不改变数值计算和偏移合并时的 double 精度。固定 ENU 平面的水平偏移不保证椭球高恒定，地球曲率造成的真实高度变化不会被强制清零。
+
 ### 5.4 GeoOrientation：管理旋转
 
 | 字段 | 含义、互斥关系 |
 | --- | --- |
 | Reference | 使用的地理系统 |
-| Kind | Heading、GeoTarget、WorldTarget；Use Transform Target 开启时置灰 |
+| Source | Heading、GeoTarget、WorldTarget、TransformTarget 四选一的朝向来源 |
 | Heading Degrees | 仅 Heading 可编辑，北 0°、东 90° |
 | Target Coordinate | 仅 GeoTarget 可编辑，完整坐标参考 |
 | Target World Position | 仅 WorldTarget 可编辑，固定世界位置，单位世界单位 |
-| Use Transform Target | 默认 false；开启后覆盖 Kind 的目标来源 |
-| Transform Target | 仅开关开启时可编辑，持续追踪场景 Transform；目标销毁保留旋转并报错 |
-| Look Mode | Horizontal 忽略高度差；Full3D 保留高度差。固定 Heading 模式置灰 |
+| Transform Target | 仅 TransformTarget 来源显示，持续追踪场景 Transform；目标销毁保留旋转并报错 |
+| Look Mode | Horizontal 忽略高度差；Full3D 保留高度差。固定 Heading 模式不显示 |
 | Yaw Offset Degrees | 基础朝向上的右转偏角，正值顺时针，度 |
 | Pitch Up Offset Degrees | 抬头偏角，正值抬头，度 |
 | Roll Clockwise Offset Degrees | 沿前向轴的顺时针侧倾偏角，度 |
 | Model Correction | 地理旋转后乘的模型局部修正，单位四元数，默认 identity；不是三个欧拉角，可优先旋转视觉子节点 |
 | Start Automatically | 默认 true；关闭时先手动成功 TryApply，再参与同步 |
 
-SetRequest 切换为固定航向或地理/世界位置目标；SetTransformTarget 切换为 Transform 目标。目标被销毁时会报错并保留最后旋转，不会自动改为其他目标。
+组件的 source 使用 GeoOrientationSource 枚举，只显示当前来源需要的字段。SetRequest 切换为固定航向或地理/世界位置目标；SetTransformTarget 切换为 TransformTarget。纯数值请求 GeoOrientationRequest 与 GeoOrientationKind 保持不变，不持有 Transform 引用。目标被销毁时会报错并保留最后旋转，不会自动改为其他目标。
 
 Model Correction 用于修正模型自身的前向轴，要求单位四元数。一般更容易维护的做法是保留锚点的 +Z 前、+Y 上约定，只旋转视觉子节点。
 

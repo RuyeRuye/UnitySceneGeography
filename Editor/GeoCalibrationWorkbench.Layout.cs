@@ -402,6 +402,12 @@ namespace SceneGeography.Editor
                     GeoEditorLocalization.LocalizeProperty(field, iterator.Copy());
                     section.Add(field); field.BindProperty(iterator.Copy());
                 }
+                if (component is GeoAnchor anchor)
+                {
+                    var preview = new GeoAnchorEditorGUI();
+                    section.Add(new IMGUIContainer(() => preview.Draw(anchor)));
+                }
+
                 markerEditor.Add(section);
             }
             var transform = new SerializedObject(entry.Object.transform); objectSerialized.Add(transform);
@@ -414,7 +420,11 @@ namespace SceneGeography.Editor
         void UpdateObjectFieldRules()
         {
             foreach (var pair in objectFields)
+            {
+                bool visible = pair.Value != null && GeoInspectorRules.IsVisible(pair.Value, pair.Key.bindingPath);
+                pair.Key.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
                 pair.Key.SetEnabled(!Application.isPlaying && pair.Value != null && GeoInspectorRules.IsEditable(pair.Value, pair.Key.bindingPath));
+            }
         }
 
         void Tick()

@@ -334,16 +334,23 @@ OnChange does not continuously correct movement by other scripts; Continuous wri
 
 `TryGetPlacement` reads and validates current input without initialization or transform writes. If mapping is unavailable, Anchor preserves the last position; inspect `HasAppliedPosition` and `LastError`.
 
+The Inspector and workbench object-details page show a **Resolved Coordinate** foldout below Anchor fields, collapsed by default. Expand it to view coordinates or bake offsets. Select WGS84, GCJ-02 or BD-09 for viewing; latitude, longitude and height are selectable read-only text for copying. The height reference remains the input reference and is labeled explicitly. This is the configured target after adding offsets, not a measurement of the object's current Transform. It uses double-precision local mapping and the calibration origin's fixed ENU axes; it does not apply position or initialize calibration. Invalid/unavailable mapping and unsupported conversion regions show errors rather than stale results.
+
+**Bake Offset into Coordinate** writes the final latitude, longitude and height back in the original coordinate type and height reference, then clears all three offsets in one Undo operation. The display type does not affect baking. Conversion must succeed before anything is changed. The operation preserves the target position within conversion precision, does not move the Transform, and is disabled in Play mode. Use Apply Position Now separately. Zero offsets are a no-op, avoiding repeated coordinate conversion. GCJ-02 / BD-09 round trips are approximate, not bit-exact.
+
+Coordinate settings are shown inline at the same indentation as surrounding component fields, rather than inside another foldout. This also applies to target coordinates and calibration control points. The Resolved Coordinate tools retain their separate, default-collapsed foldout.
+
+Resolved heights and relative-height zero values stay in meters and are shown with three decimal places (0.001 m display resolution), normalizing tiny values to `0.000` rather than showing negative zero or scientific notation. This is display formatting only: numeric results and baking retain double precision. Fixed ENU horizontal offsets can genuinely change ellipsoid height because the reference plane does not follow Earth curvature; those changes are not clamped away.
+
 ### 5.4 GeoOrientation: rotation binding
 
 | Field | Meaning and exclusivity |
 | --- | --- |
 | Reference | Geographic system |
-| Kind | Heading, GeoTarget or WorldTarget; disabled when Use Transform Target is on |
+| Source | Heading, GeoTarget, WorldTarget or TransformTarget; one exclusive orientation source |
 | Heading Degrees | Heading only; north 0°, east 90° |
 | Target Coordinate | GeoTarget only; full geographic reference |
 | Target World Position | WorldTarget only; fixed position in world units |
-| Use Transform Target | Default false; overrides Kind's target source |
 | Transform Target | Tracked scene Transform; destruction reports an error and preserves the last rotation |
 | Look Mode | Horizontal ignores height difference; Full3D includes it. Not used for a fixed Heading |
 | Yaw Offset Degrees | Clockwise turn from the base orientation, degrees |
@@ -352,7 +359,7 @@ OnChange does not continuously correct movement by other scripts; Continuous wri
 | Model Correction | Model-local correction multiplied after geographic rotation; unit quaternion, default identity, not three Euler angles |
 | Start Automatically | Default true; otherwise first apply successfully before automatic synchronization |
 
-`SetRequest` selects a heading or geographic/world-position target. `SetTransformTarget` enables Transform tracking. Destroying a target does not silently select another source.
+`GeoOrientation.source` uses `GeoOrientationSource`; only fields for the selected source are shown. `SetRequest` selects a heading or geographic/world-position target. `SetTransformTarget` selects TransformTarget tracking. Pure numeric `GeoOrientationRequest` and `GeoOrientationKind` remain unchanged and never hold Transform references. Destroying a target does not silently select another source.
 
 Prefer an anchor convention of +Z forward and +Y up, rotating the visual child for model-axis corrections when convenient.
 

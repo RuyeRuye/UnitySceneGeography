@@ -281,6 +281,7 @@ namespace SceneGeography.Editor
     public sealed class GeoComponentEditor : UnityEditor.Editor
     {
         GeoAutoFillResult autoFillResult;
+        readonly GeoAnchorEditorGUI anchorPreview = new GeoAnchorEditorGUI();
 
         public override void OnInspectorGUI()
         {
@@ -292,9 +293,9 @@ namespace SceneGeography.Editor
                 EditorGUILayout.HelpBox(GeoEditorLocalization.Tr("No height model is installed. Orthometric output will fail."), MessageType.Warning);
             }
 
-            if (component is GeoOrientation facing && facing.useTransformTarget && facing.transformTarget == null)
+            if (component is GeoOrientation facing && facing.source == GeoOrientationSource.TransformTarget && facing.transformTarget == null)
             {
-                EditorGUILayout.HelpBox(GeoEditorLocalization.Tr("Assign a Transform Target. The component will not fall back to Kind automatically."), MessageType.Warning);
+                EditorGUILayout.HelpBox(GeoEditorLocalization.Tr("Assign a Transform Target. No other orientation source will be used as a fallback."), MessageType.Warning);
             }
 
             bool ready = component.Reference != null && component.Reference.IsInitialized;
@@ -335,6 +336,7 @@ namespace SceneGeography.Editor
             if (component is GeoAnchor position)
             {
                 GeoReportGUI.DrawRow(GeoReportGUI.AppliedPosition, position.HasAppliedPosition.ToString());
+                anchorPreview.Draw(position);
             }
 
             if (component is GeoPositionReporter source)

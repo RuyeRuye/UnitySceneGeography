@@ -6,6 +6,21 @@ namespace SceneGeography.Editor
     {
         internal static readonly IReadOnlyDictionary<string, string> Chinese = new Dictionary<string, string>
         {
+            { "Height is in meters, shown to 3 decimal places. Calculations and baking retain full precision.", "高度单位为米，显示 3 位小数；计算和偏移合并仍保留完整精度。" },
+            { "Source", "朝向来源" },
+            { "Orientation source: fixed heading, geographic target, fixed world position, or tracked Transform.", "朝向来源：固定航向、地理目标、固定世界位置或持续追踪 Transform。" },
+            { "Assign a Transform Target. No other orientation source will be used as a fallback.", "请指定 Transform 目标；不会回退到其他朝向来源。" },
+            { "Resolved Coordinate", "偏移后坐标" },
+            { "Target coordinate from Coordinate + Offset, not the object's current Transform. Uses the fixed calibration ENU axes and does not apply position.", "由原始坐标与偏移计算的目标坐标，不是对象当前 Transform 的实测坐标。使用标定原点固定的 ENU 轴，不会自动应用位置。" },
+            { "View coordinate type", "查看坐标类型" },
+            { "Latitude (degrees)", "纬度（度）" },
+            { "Longitude (degrees)", "经度（度）" },
+            { "Height (meters)", "高度（米）" },
+            { "Height reference", "高度基准" },
+            { "Ellipsoid zero (meters)", "零点椭球高（米）" },
+            { "Assumed height zero", "假定高程零点" },
+            { "Bake Offset into Coordinate", "将偏移合并到坐标" },
+            { "Replace latitude, longitude and height in the original reference, then clear all offsets. Supports Undo; does not move the Transform.", "按原坐标参考写回纬度、经度和高度，再清零全部偏移。支持撤销，不移动 Transform。" },
             { "Geographic Reference for this sample; not a production POI manager.", "测试用地理 Reference；不是生产 POI 管理器。" },
             { "Root of the synthetic model and POIs; requires positive uniform scale.", "合成模型与 POI 根节点，需满足正向统一缩放限制。" },
             { "Synthetic validation Profile; not surveyed calibration data for a real point cloud.", "合成验证配置，不可用于真实点云的测量标定。" },

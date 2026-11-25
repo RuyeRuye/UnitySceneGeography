@@ -41,32 +41,31 @@ namespace SceneGeography.Tests
             }
         }
 
-        [TestCase(GeoOrientationKind.Heading, false)]
-        [TestCase(GeoOrientationKind.GeoTarget, false)]
-        [TestCase(GeoOrientationKind.WorldTarget, false)]
-        [TestCase(GeoOrientationKind.Heading, true)]
-        public void OrientationEnablesOnlySelectedSource(GeoOrientationKind kind, bool transformTarget)
+        [TestCase(GeoOrientationSource.Heading, false)]
+        [TestCase(GeoOrientationSource.GeoTarget, false)]
+        [TestCase(GeoOrientationSource.WorldTarget, false)]
+        [TestCase(GeoOrientationSource.TransformTarget, true)]
+        public void OrientationEnablesOnlySelectedSource(GeoOrientationSource kind, bool transformTarget)
         {
             var go = new GameObject("Inspector orientation");
             try
             {
                 var value = go.AddComponent<GeoOrientation>();
-                value.kind = kind;
-                value.useTransformTarget = transformTarget;
-                Assert.That(GeoInspectorRules.IsEditable(value, "kind"), Is.EqualTo(!transformTarget));
+                value.source = kind;
+                Assert.That(GeoInspectorRules.IsEditable(value, "source"), Is.True);
                 Assert.That(
                     GeoInspectorRules.IsEditable(value, "headingDegrees"),
-                    Is.EqualTo(!transformTarget && kind == GeoOrientationKind.Heading));
+                    Is.EqualTo(!transformTarget && kind == GeoOrientationSource.Heading));
                 Assert.That(
                     GeoInspectorRules.IsEditable(value, "targetCoordinate"),
-                    Is.EqualTo(!transformTarget && kind == GeoOrientationKind.GeoTarget));
+                    Is.EqualTo(!transformTarget && kind == GeoOrientationSource.GeoTarget));
                 Assert.That(
                     GeoInspectorRules.IsEditable(value, "targetWorldPosition"),
-                    Is.EqualTo(!transformTarget && kind == GeoOrientationKind.WorldTarget));
+                    Is.EqualTo(!transformTarget && kind == GeoOrientationSource.WorldTarget));
                 Assert.That(GeoInspectorRules.IsEditable(value, "transformTarget"), Is.EqualTo(transformTarget));
                 Assert.That(
                     GeoInspectorRules.IsEditable(value, "lookMode"),
-                    Is.EqualTo(transformTarget || kind != GeoOrientationKind.Heading));
+                    Is.EqualTo(transformTarget || kind != GeoOrientationSource.Heading));
             }
             finally
             {
@@ -226,6 +225,40 @@ namespace SceneGeography.Tests
                 Object.DestroyImmediate(poi);
                 Object.DestroyImmediate(host);
                 Object.DestroyImmediate(profile);
+            }
+        }
+
+        [Test]
+        public void CoordinateDrawerIsInlineEvenWhenThePropertyWasCollapsed()
+        {
+            var host = new GameObject("Inline coordinates");
+            try
+            {
+                var anchor = host.AddComponent<GeoAnchor>();
+                anchor.coordinate = GeoCoordinateSettings.From(GeoTestData.Origin.ToCoordinate());
+                string original = EditorJsonUtility.ToJson(anchor);
+                var serialized = new SerializedObject(anchor);
+                var property = serialized.FindProperty("coordinate");
+                var drawer = new GeoCoordinateSettingsDrawer();
+                property.isExpanded = false;
+                float collapsed = drawer.GetPropertyHeight(property, GUIContent.none);
+                property.isExpanded = true;
+                Assert.That(drawer.GetPropertyHeight(property, GUIContent.none), Is.EqualTo(collapsed));
+                Assert.That(collapsed, Is.GreaterThan(100));
+                property.isExpanded = false;
+                var ui = drawer.CreatePropertyGUI(property);
+                Assert.That(UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Foldout>(ui), Is.Null);
+                var heightZero = UnityEngine.UIElements.UQueryExtensions.Q<UnityEditor.UIElements.PropertyField>(ui, "coordinate-ellipsoidZeroMeters");
+                var latitude = UnityEngine.UIElements.UQueryExtensions.Q<UnityEditor.UIElements.PropertyField>(ui, "coordinate-latitudeDegrees");
+                Assert.That(heightZero.parent, Is.SameAs(ui));
+                Assert.That(latitude.parent, Is.SameAs(ui));
+                Assert.That(heightZero.enabledSelf, Is.False);
+                Assert.That(latitude.enabledSelf, Is.True);
+                Assert.That(EditorJsonUtility.ToJson(anchor), Is.EqualTo(original));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
             }
         }
 

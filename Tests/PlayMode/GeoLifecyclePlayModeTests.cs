@@ -39,6 +39,44 @@ namespace SceneGeography.Tests
         }
 
         [UnityTest]
+        public IEnumerator UnifiedOrientationSourceTracksAndSwitchesWithoutFallback()
+        {
+            Initialize();
+            var target = new GameObject("Orientation tracking target");
+            try
+            {
+                var orientation = poi.AddComponent<GeoOrientation>();
+                orientation.Configure(reference, GeoOrientationRequest.ForHeading(GeoHeading.FromDegrees(0)), Quaternion.identity);
+                target.transform.position = new Vector3(10, 0, 20);
+                orientation.SetTransformTarget(target.transform, GeoLookMode.Full3D);
+                Assert.That(orientation.TryApply(out var error), Is.True, error.ToString());
+                Assert.That(orientation.source, Is.EqualTo(GeoOrientationSource.TransformTarget));
+                target.transform.position = new Vector3(-20, 0, 10);
+                yield return null;
+                yield return null;
+                Assert.That(Vector3.Dot(poi.transform.forward, target.transform.position.normalized), Is.GreaterThan(.999));
+                var previous = poi.transform.rotation;
+                Object.DestroyImmediate(target);
+                yield return null;
+                yield return null;
+                Assert.That(orientation.LastError.Code, Is.EqualTo(GeoErrorCode.MissingLookTarget));
+                Assert.That(Quaternion.Angle(previous, poi.transform.rotation), Is.LessThan(.01));
+                orientation.SetRequest(GeoOrientationRequest.ForHeading(GeoHeading.FromDegrees(90)));
+                Assert.That(orientation.TryApply(out error), Is.True, error.ToString());
+                Assert.That(orientation.source, Is.EqualTo(GeoOrientationSource.Heading));
+                reference.TryGetWorldAxes(out var axes, out _);
+                Assert.That(Vector3.Dot(poi.transform.forward, axes.East), Is.GreaterThan(.999));
+            }
+            finally
+            {
+                if (target != null)
+                {
+                    Object.DestroyImmediate(target);
+                }
+            }
+        }
+
+        [UnityTest]
         public IEnumerator AnchorWaitsForInitializationThenFollowsRoot()
         {
             var anchor = poi.AddComponent<GeoAnchor>();

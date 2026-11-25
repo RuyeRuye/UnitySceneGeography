@@ -18,6 +18,11 @@ namespace SceneGeography.Editor
             while (property.NextVisible(enter))
             {
                 enter = false;
+                if (!GeoInspectorRules.IsVisible(serialized.targetObject, property.name))
+                {
+                    continue;
+                }
+
                 using (new EditorGUI.DisabledScope(property.name == "m_Script" || !GeoInspectorRules.IsEditable(serialized.targetObject, property.name)))
                 {
                     EditorGUI.BeginChangeCheck();
