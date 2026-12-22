@@ -4,11 +4,11 @@ using UnityEngine;
 
 namespace SceneGeography.Editor
 {
-    /// <summary>仅 Editor 可用的标定入口；记录绑定 Transform Undo，并按位置、朝向、读取顺序预览。</summary>
+    /// <summary>仅 Editor 可用的标定入口；记录绑定 Transform Undo，并按位置、朝向、读取顺序应用。</summary>
     public static class GeoCalibrationEditorUtility
     {
         /// <summary>构建 Profile、计算候选并提交；不保存运行时解，也不写入 Profile。失败保留旧解。</summary>
-        /// <param name="reference">已配置 Root 与 LocalFrameId 的场景地理系统。</param>
+        /// <param name="reference">已配置 Root 的场景地理系统。</param>
         /// <param name="profile">与模型局部坐标约定一致的配置。</param>
         /// <param name="report">数学报告；构建请求前失败时可能为空。</param>
         /// <param name="error">失败原因；提交成功后仍需检查各绑定的 LastError。</param>
@@ -27,13 +27,13 @@ namespace SceneGeography.Editor
             }
 
             if (!profile.TryBuildRequest(out var request, out error) ||
-                !reference.TryPrepareCalibration(request, out var candidate, out report, out error) ||
-                !TryApplyCalibration(reference, candidate, out error)) return false;
-            GeoCalibrationApplicationState.Record(reference, GeoCalibrationWorkbenchData.Json(profile));
-            return true;
+                !reference.TryPrepareCalibration(request, out var candidate, out report, out error)) return false;
+            candidate.Source = profile;
+            candidate.SourceJson = GeoCalibrationWorkbenchData.Json(profile);
+            return TryApplyCalibration(reference, candidate, out error);
         }
 
-        /// <summary>提交候选；编辑模式记录姿态 Undo、预览启用的绑定并标记场景待保存。PlayMode 直接使用运行时调度。</summary>
+        /// <summary>提交候选；编辑模式记录姿态 Undo、更新启用的绑定并标记场景待保存。PlayMode 直接使用运行时调度。</summary>
         /// <remarks>Undo 撤销物体姿态，不恢复内存标定解；撤销后应 Clear 或重新计算应用。成功仅表示标定提交成功。</remarks>
         public static bool TryApplyCalibration(GeoReference reference, GeoCalibrationCandidate candidate, out GeoError error)
         {

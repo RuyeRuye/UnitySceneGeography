@@ -21,7 +21,6 @@ namespace SceneGeography.Tests
             poi = new GameObject("Anchor preview POI");
             reference = host.AddComponent<GeoReference>();
             reference.TrySetRoot(root.transform, out _);
-            reference.TrySetLocalFrameId(GeoTestData.FrameId, out _);
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
             GeoTestData.FillProfile(profile, GeoCalibrationMode.Upright);
             Assert.That(profile.TryBuildRequest(out var request, out var error), Is.True, error.ToString());

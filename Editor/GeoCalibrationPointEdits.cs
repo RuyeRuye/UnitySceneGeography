@@ -49,8 +49,10 @@ namespace SceneGeography.Editor
 
         internal string PointChangeDetails()
         {
-            var replaced = new HashSet<string>(PointEdits.replacements.Select(x => x.oldId), StringComparer.Ordinal);
-            var lines = PointEdits.replacements.Select(x => GeoEditorLocalization.Tr("Replace: ") + x.oldId + " → " + x.newId)
+            var changes = new List<GeoPointReplacement>(PointEdits.replacements);
+            if (AnchorChange != null) changes.Add(AnchorChange);
+            var replaced = new HashSet<string>(changes.Select(x => x.oldId), StringComparer.Ordinal);
+            var lines = changes.Select(x => GeoEditorLocalization.Tr("Replace: ") + x.oldId + " → " + x.newId)
                 .Concat(Removed.Where(x => !replaced.Contains(x)).Select(x => GeoEditorLocalization.Tr("Remove: ") + x));
             return string.Join(Environment.NewLine, lines);
         }

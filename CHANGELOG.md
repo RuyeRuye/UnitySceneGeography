@@ -2,6 +2,19 @@
 
 All notable changes to this package are documented here.
 
+## [0.2.0] - Unreleased
+
+### Changed
+
+- Removed local frame IDs from Reference, Profile, requests, reports and error codes. Remove old ID setters from integrations. Assign assets explicitly and verify origin, axes and units. Point IDs still match Markers within a Reference.
+- SingleAnchor replaces the previous Fit when one new Fit is selected. Saving lists replacements for confirmation. Visible selection excludes disabled and scene-hidden Markers.
+- Apply to scene commits a calibration and updates enabled bindings. The workbench distinguishes the assigned asset, active source and pending changes.
+
+### Added
+
+- Restore a single Marker or an entire Profile to the scene with confirmation and grouped Undo. Inspect field differences in the same list.
+- GeoReference.TryInitializeFromProfile, AssignedProfile and ActiveProfile. Independent Check error summaries and warnings when validation points are missing.
+
 ## [0.1.1] - Unreleased
 
 ### Added

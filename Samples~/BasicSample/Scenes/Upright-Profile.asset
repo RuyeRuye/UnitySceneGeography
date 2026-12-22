@@ -13,7 +13,6 @@ MonoBehaviour:
   m_Name: Upright-Profile
   m_EditorClassIdentifier: SceneGeography.Unity::SceneGeography.GeoCalibrationProfile
   schemaVersion: 1
-  localFrameId: synthetic-block-v1
   mode: 1
   points:
   - id: Control-1

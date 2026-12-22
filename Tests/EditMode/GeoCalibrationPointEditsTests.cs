@@ -20,7 +20,8 @@ namespace SceneGeography.Tests
             string original = GeoCalibrationWorkbenchData.Json(profile);
             string guid = AssetDatabase.AssetPathToGUID(path);
             marker.pointId = "Renamed";
-            Assert.That(model.Calculate(), Is.False, "A plain rename still merges as a new point.");
+            Assert.That(model.Calculate(), Is.True, model.Error);
+            Assert.That(model.AnchorChange.oldId, Is.EqualTo(oldId));
             Assert.That(model.StageReplacement(oldId, marker), Is.True, model.Error);
             Assert.That(model.HasDraftEdits, Is.True);
             Assert.That(model.Calculate(), Is.True, model.Error);
@@ -54,7 +55,7 @@ namespace SceneGeography.Tests
             Assert.That(model.Selected.Contains(marker), Is.EqualTo(selected));
             Assert.That(model.HasDraftEdits, Is.False);
             Assert.That(model.Build(), Is.True, model.Error);
-            Assert.That(model.Proposal.points.Select(x => x.id), Does.Contain(id));
+            Assert.That(model.Proposal.points.Select(x => x.id), Does.Contain(selected ? "Renamed" : id));
         }
 
         [Test]

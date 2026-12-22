@@ -10,8 +10,8 @@ namespace SceneGeography.Editor
 {
     internal static class GeoCalibrationWorkbenchData
     {
-        internal static GeoCalibrationProfile AssignedProfile(GeoReference reference) => reference == null ? null :
-            new SerializedObject(reference).FindProperty("profile").objectReferenceValue as GeoCalibrationProfile;
+        internal static GeoCalibrationProfile AssignedProfile(GeoReference reference) =>
+            reference == null ? null : reference.AssignedProfile;
 
         internal static bool IsSceneComponent(Component component)
         {
@@ -20,6 +20,10 @@ namespace SceneGeography.Editor
             return scene.IsValid() && scene.isLoaded && !EditorSceneManager.IsPreviewScene(scene) &&
                 PrefabStageUtility.GetPrefabStage(component.gameObject) == null;
         }
+
+        // 列表也用于排查失活对象。批量采集才检查场景可见性，不能用搜索结果代替。
+        internal static bool IsVisibleMarker(GeoControlPointMarker marker) =>
+            marker != null && marker.isActiveAndEnabled && !SceneVisibilityManager.instance.IsHidden(marker.gameObject);
 
         internal static GeoControlPointMarker[] Markers() => GeoEditorCompatibility.FindSceneObjects<GeoControlPointMarker>().Where(IsSceneComponent)
             .OrderBy(x => x.gameObject.scene.path, StringComparer.Ordinal)
@@ -34,6 +38,35 @@ namespace SceneGeography.Editor
             return a == b || Math.Abs(a - b) <= Math.Max(Math.Abs(a), Math.Abs(b)) * 1.7763568394002505e-15;
         }
 
+        internal static Vector3 MarkerLocalPosition(GeoControlPointSettings point, Transform root, Transform parent)
+        {
+            var p = point.localPosition;
+            var local = new Vector3((float)p.x, (float)p.y, (float)p.z);
+            if (parent == root) return local;
+            // 大世界中 Root 平移可能远大于点间距。子层级只逆变换局部链，避免绕经世界 float 丢失位置。
+            if (parent != null && (root == null || parent.IsChildOf(root)))
+            {
+                var chain = new Stack<Transform>();
+                for (var node = parent; node != root; node = node.parent) chain.Push(node);
+                foreach (var node in chain)
+                    local = Matrix4x4.TRS(node.localPosition, node.localRotation, node.localScale).inverse.MultiplyPoint3x4(local);
+                return local;
+            }
+            var world = root.TransformPoint(local);
+            return parent == null ? world : parent.InverseTransformPoint(world);
+        }
+
+        internal static GeoControlPointSettings CapturedSettings(GeoControlPointMarker marker, GeoControlPoint point,
+            GeoControlPointSettings saved)
+        {
+            var result = GeoControlPointSettings.From(point);
+            // Transform 只能保存 float。仅当每个分量与恢复结果完全相同时沿用原 double，不能用距离阈值吞掉真实编辑。
+            if (saved != null && marker.transform.localPosition.Equals(
+                MarkerLocalPosition(saved, marker.reference.Root, marker.transform.parent)))
+                result.localPosition = saved.localPosition;
+            return result;
+        }
+
         internal static bool SamePoint(GeoControlPointSettings a, GeoControlPointSettings b)
         {
             if (a == null || b == null || a.coordinate == null || b.coordinate == null) return false;
@@ -46,6 +79,39 @@ namespace SceneGeography.Editor
                 SameNumber(first.LatitudeDegrees, second.LatitudeDegrees) &&
                 SameNumber(first.LongitudeDegrees, second.LongitudeDegrees) &&
                 SameNumber(first.HeightMeters, second.HeightMeters);
+        }
+
+        // 和同步判定共用规范化坐标与舍入规则，避免把等价经度或无效模式下的字段列成差异。
+        internal static string Differences(GeoControlPointSettings saved, GeoControlPointSettings scene)
+        {
+            if (saved.coordinate == null || !saved.coordinate.TryBuild(out var a, out _) ||
+                !scene.coordinate.TryBuild(out var b, out _)) return GeoEditorLocalization.Tr("Invalid geographic coordinate");
+
+            var lines = new List<string>();
+            void Compare(string field, object oldValue, object newValue)
+            {
+                if (!Equals(oldValue, newValue)) lines.Add(GeoEditorLocalization.Tr(field) + "  " + oldValue + " → " + newValue);
+            }
+            void Number(string field, double oldValue, double newValue)
+            {
+                if (!SameNumber(oldValue, newValue)) Compare(field, oldValue.ToString("G17"), newValue.ToString("G17"));
+            }
+            Compare("Role", saved.role, scene.role);
+            Compare("Weight", saved.weight.ToString("G17"), scene.weight.ToString("G17"));
+            Number("X", saved.localPosition.x, scene.localPosition.x);
+            Number("Y", saved.localPosition.y, scene.localPosition.y);
+            Number("Z", saved.localPosition.z, scene.localPosition.z);
+            Number("Latitude Degrees", a.LatitudeDegrees, b.LatitudeDegrees);
+            Number("Longitude Degrees", a.LongitudeDegrees, b.LongitudeDegrees);
+            Number("Height Meters", a.HeightMeters, b.HeightMeters);
+            Compare("Horizontal Type", a.Reference.HorizontalType, b.Reference.HorizontalType);
+            var first = a.Reference.HeightReference;
+            var second = b.Reference.HeightReference;
+            Compare("Height Kind", first.Kind, second.Kind);
+            Compare("Relative Zero Ellipsoid Height Meters", first.EllipsoidZeroMeters.ToString("G17"), second.EllipsoidZeroMeters.ToString("G17"));
+            Compare("Assumed Height Zero", first.IsAssumed, second.IsAssumed);
+            Compare("Height Model Id", first.ModelId, second.ModelId);
+            return string.Join(Environment.NewLine, lines);
         }
 
         internal static GeoControlPointSettings CopyPoint(GeoControlPointSettings point)
@@ -67,19 +133,21 @@ namespace SceneGeography.Editor
         internal static string MarkerStatus(GeoControlPointMarker marker, GeoCalibrationProfile profile) =>
             GetMarkerStatus(marker, profile).Message;
 
-        internal static GeoMarkerStatus GetMarkerStatus(GeoControlPointMarker marker, GeoCalibrationProfile profile)
+        internal static GeoMarkerStatus GetMarkerStatus(GeoControlPointMarker marker, GeoCalibrationProfile profile, ILookup<(GeoReference, string), GeoControlPointMarker> scene = null)
         {
             if (marker == null) return new GeoMarkerStatus(GeoMarkerState.Deleted, GeoEditorLocalization.Tr("Object deleted"));
             if (!IsSceneComponent(marker)) return new GeoMarkerStatus(GeoMarkerState.InvalidScene, GeoEditorLocalization.Tr("Invalid: only Markers in normal scenes are supported"));
             if (!marker.TryCapture(out var point, out var error)) return new GeoMarkerStatus(GeoMarkerState.InvalidCapture, GeoEditorLocalization.Tr("Invalid: ") + error);
-            if (Markers().Count(x => x.reference == marker.reference && x.pointId == marker.pointId) > 1) return new GeoMarkerStatus(GeoMarkerState.DuplicateSceneId, GeoEditorLocalization.Tr("Invalid: duplicate scene ID"));
+            if ((scene == null ? Markers().Count(x => x.reference == marker.reference && x.pointId == marker.pointId)
+                : scene[(marker.reference, marker.pointId)].Count()) > 1) return new GeoMarkerStatus(GeoMarkerState.DuplicateSceneId, GeoEditorLocalization.Tr("Invalid: duplicate scene ID"));
             if (profile == null) return new GeoMarkerStatus(GeoMarkerState.NoProfile, GeoEditorLocalization.Tr("No target Profile selected"));
             var matches = (profile.points ?? Array.Empty<GeoControlPointSettings>()).Where(x => x != null && x.id == point.Id).ToArray();
             if (matches.Length > 1) return new GeoMarkerStatus(GeoMarkerState.DuplicateProfileId, GeoEditorLocalization.Tr("Invalid: duplicate ID in Profile"));
             if (matches.Length == 0) return new GeoMarkerStatus(GeoMarkerState.New, GeoEditorLocalization.Tr("New: not in configuration"));
-            return SamePoint(matches[0], GeoControlPointSettings.From(point))
+            var captured = CapturedSettings(marker, point, matches[0]);
+            return SamePoint(matches[0], captured)
                 ? new GeoMarkerStatus(GeoMarkerState.Synchronized, GeoEditorLocalization.Tr("Synchronized"))
-                : new GeoMarkerStatus(GeoMarkerState.Modified, GeoEditorLocalization.Tr("Modified: not saved"));
+                : new GeoMarkerStatus(GeoMarkerState.Modified, GeoEditorLocalization.Tr("Modified: not saved"), Differences(matches[0], captured));
         }
 
         internal static void Bind(GeoReference reference, GeoCalibrationProfile profile)
@@ -91,30 +159,30 @@ namespace SceneGeography.Editor
         }
     }
 
-    [InitializeOnLoad]
     internal static class GeoCalibrationApplicationState
     {
-        sealed class Applied
-        {
-            internal long version;
-            internal string json;
-        }
-        static readonly Dictionary<GeoReference, Applied> applied = new Dictionary<GeoReference, Applied>();
-
-        static GeoCalibrationApplicationState() { Undo.undoRedoPerformed += () => applied.Clear(); }
-
-        internal static void Record(GeoReference reference, string json) =>
-            applied[reference] = new Applied { version = reference.CalibrationVersion, json = json };
+        internal static string NoCheckWarning(GeoCalibrationMode mode) => GeoEditorLocalization.Tr(
+            mode == GeoCalibrationMode.SingleAnchor
+                ? "Single anchor without Check points. The anchor alone cannot verify scale or heading."
+                : "No independent Check points. Fit residuals alone cannot verify accuracy.");
 
         internal static string Describe(GeoReference reference, GeoCalibrationProfile profile)
         {
             if (reference == null) return GeoEditorLocalization.Tr("Select a Reference");
-            if (!reference.IsInitialized) return GeoEditorLocalization.Tr("The current Reference has no active calibration");
-            if (!applied.TryGetValue(reference, out var value) || value.version != reference.CalibrationVersion)
-                return GeoEditorLocalization.Tr("An active calibration exists, but its source is unconfirmed. Calculate and apply again after reload or Undo.");
-            return value.json == GeoCalibrationWorkbenchData.Json(profile)
-                ? GeoEditorLocalization.Tr("Active calibration matches the target Profile")
-                : GeoEditorLocalization.Tr("Active calibration differs from the target Profile (unsaved preview or configuration not yet applied)");
+            var bound = reference.AssignedProfile;
+            var source = reference.ActiveProfile;
+            var json = reference.ActiveProfileJson;
+            string active = !reference.IsInitialized ? GeoEditorLocalization.Tr("None") :
+                source != null ? source.name : GeoEditorLocalization.Tr(json == null ? "Runtime request" : "Draft");
+            string text = GeoEditorLocalization.Format("Bound: {0} · Active: {1}",
+                bound == null ? GeoEditorLocalization.Tr("None") : bound.name, active);
+            if (!reference.IsInitialized) return text + "\n" + GeoEditorLocalization.Tr("The current Reference has no active calibration");
+            if (json == null) return text;
+            if (bound != source || json != GeoCalibrationWorkbenchData.Json(bound))
+                text += "\n" + GeoEditorLocalization.Tr("The bound Profile is not the active source.");
+            return text + "\n" + GeoEditorLocalization.Tr(json == GeoCalibrationWorkbenchData.Json(profile)
+                ? "Active calibration matches the target Profile"
+                : "Active calibration differs from the target Profile");
         }
     }
 
@@ -126,6 +194,8 @@ namespace SceneGeography.Editor
         internal GeoCalibrationProfile Proposal { get; private set; }
         internal readonly List<GeoControlPointMarker> Selected = new List<GeoControlPointMarker>();
         internal bool ReplacePoints;
+        internal GeoPointReplacement AnchorChange { get; private set; }
+        internal int ReplacementCount => PointEdits.replacements.Count + (AnchorChange == null ? 0 : 1);
         internal GeoCalibrationCandidate Candidate { get; private set; }
         internal GeoCalibrationReport Report { get; private set; }
         internal string Error { get; private set; }
@@ -143,7 +213,6 @@ namespace SceneGeography.Editor
             Proposal = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
             Draft.hideFlags = Proposal.hideFlags = HideFlags.HideAndDontSave;
             if (profile != null) EditorUtility.CopySerialized(profile, Draft);
-            else if (reference != null) Draft.localFrameId = reference.LocalFrameId;
             Draft.hideFlags = HideFlags.HideInHierarchy | HideFlags.DontSave;
             sourceJson = GeoCalibrationWorkbenchData.Json(profile);
             draftJson = GeoCalibrationWorkbenchData.Json(Draft);
@@ -183,11 +252,11 @@ namespace SceneGeography.Editor
             Error = null;
             Added = Updated = 0;
             Removed.Clear();
+            AnchorChange = null;
             if (Application.isPlaying) return Fail(GeoEditorLocalization.Tr("The workbench captures and saves only in Edit mode. At runtime, calculate and apply through Reference."));
             if (!GeoCalibrationWorkbenchData.IsSceneComponent(Reference)) return Fail(GeoEditorLocalization.Tr("Select a Reference in a loaded normal scene."));
             if (Draft == null || Proposal == null) return Fail(GeoEditorLocalization.Tr("Reload the configuration."));
             if (SourceChanged) return Fail(GeoEditorLocalization.Tr("The target Profile was modified externally. Reload it before saving to avoid overwriting external changes."));
-            if (!string.Equals(Draft.localFrameId ?? "", Reference.LocalFrameId ?? "", StringComparison.Ordinal)) return Fail(GeoEditorLocalization.Tr("Profile and Reference Local Frame IDs differ. Coordinate conventions are never overwritten automatically."));
             if (Selected.Any(x => x == null)) return Fail(GeoEditorLocalization.Tr("A selected Marker was deleted. Refresh the list and select again."));
             var duplicates = GeoCalibrationWorkbenchData.Markers().Where(x => x.reference == Reference && !string.IsNullOrWhiteSpace(x.pointId))
                 .GroupBy(x => x.pointId, StringComparer.Ordinal).FirstOrDefault(x => x.Count() > 1);
@@ -197,6 +266,7 @@ namespace SceneGeography.Editor
                 original.GroupBy(x => x.id, StringComparer.Ordinal).Any(x => x.Count() > 1))
                 return Fail(GeoEditorLocalization.Tr("The Profile contains null points, empty IDs, or duplicate IDs. Fix the configuration first."));
             if (!ValidatePointEdits(original, out var removedIds)) return false;
+            var before = original.ToDictionary(x => x.id, StringComparer.Ordinal);
             var captured = new List<GeoControlPointSettings>();
             var selectedIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var marker in Selected)
@@ -206,14 +276,30 @@ namespace SceneGeography.Editor
                 if (!marker.TryCapture(out var point, out var error)) return Fail(error.ToString());
                 if (!selectedIds.Add(point.Id)) return Fail(GeoEditorLocalization.Tr("Duplicate selected Marker ID: ") + point.Id);
                 if (PointEdits.removals.Contains(point.Id)) continue;
-                captured.Add(GeoControlPointSettings.From(point));
+                before.TryGetValue(point.Id, out var saved);
+                captured.Add(GeoCalibrationWorkbenchData.CapturedSettings(marker, point, saved));
             }
-            var before = original.ToDictionary(x => x.id, StringComparer.Ordinal);
+            // SingleAnchor 的 Fit 是唯一槽位。只在本次候选中替换，取消勾选即可恢复，不能改写草稿或移除 Check。
+            if (!ReplacePoints && Draft.mode == GeoCalibrationMode.SingleAnchor)
+            {
+                var fits = captured.Where(x => x.role == GeoControlPointRole.Fit).ToArray();
+                if (fits.Length > 1) return Fail(GeoEditorLocalization.Tr("SingleAnchor: select only one Fit Marker. Check points may stay selected."));
+                if (fits.Length == 1)
+                {
+                    var previous = original.Where(x => x.role == GeoControlPointRole.Fit &&
+                        !selectedIds.Contains(x.id) && !removedIds.Contains(x.id)).ToArray();
+                    if (previous.Length == 1)
+                    {
+                        AnchorChange = new GeoPointReplacement { oldId = previous[0].id, newId = fits[0].id };
+                        removedIds.Add(previous[0].id);
+                    }
+                }
+            }
             foreach (var point in captured)
             {
                 if (!before.TryGetValue(point.id, out var old))
                 {
-                    if (!PointEdits.replacements.Any(x => x.newId == point.id)) Added++;
+                    if (AnchorChange?.newId != point.id && !PointEdits.replacements.Any(x => x.newId == point.id)) Added++;
                 }
                 else if (!GeoCalibrationWorkbenchData.SamePoint(old, point)) Updated++;
             }
@@ -227,6 +313,8 @@ namespace SceneGeography.Editor
                     int index = points.FindIndex(x => x.id == point.id);
                     if (index < 0) points.Add(point); else points[index] = point;
                 }
+            if (Draft.mode == GeoCalibrationMode.SingleAnchor && points.Count(x => x.role == GeoControlPointRole.Fit) != 1)
+                return Fail(GeoEditorLocalization.Tr("SingleAnchor requires one Fit point. Check the selection and pending removals."));
             EditorUtility.CopySerialized(Draft, Proposal);
             Proposal.hideFlags = HideFlags.HideAndDontSave;
             // DTO 深复制，候选和工作草稿不能共享可编辑点对象。
@@ -235,7 +323,7 @@ namespace SceneGeography.Editor
         }
 
         string Key() => GeoCalibrationWorkbenchData.Json(Proposal) + "|" + Reference.GetInstanceID() + "|" +
-            (Reference.Root == null ? 0 : Reference.Root.GetInstanceID()) + "|" + Reference.LocalFrameId + "|" +
+            (Reference.Root == null ? 0 : Reference.Root.GetInstanceID()) + "|" +
             Reference.CalibrationVersion + "|" + ReplacePoints + "|" + JsonUtility.ToJson(PointEdits) + "|" +
             string.Join(",", Selected.Select(x => x == null ? 0 : x.GetInstanceID()));
 
@@ -322,9 +410,9 @@ namespace SceneGeography.Editor
         internal bool Apply()
         {
             if (!CandidateIsCurrent()) return Fail(Error ?? GeoEditorLocalization.Tr("Calculate a valid candidate first."));
-            string json = GeoCalibrationWorkbenchData.Json(Proposal);
+            Candidate.SourceJson = GeoCalibrationWorkbenchData.Json(Proposal);
+            Candidate.Source = Candidate.SourceJson == GeoCalibrationWorkbenchData.Json(Profile) ? Profile : null;
             if (!GeoCalibrationEditorUtility.TryApplyCalibration(Reference, Candidate, out var error)) return Fail(error.ToString());
-            GeoCalibrationApplicationState.Record(Reference, json);
             Candidate = null;
             candidateKey = null;
             return true;

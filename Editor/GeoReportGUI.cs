@@ -7,7 +7,7 @@ namespace SceneGeography.Editor
     {
         internal static GUIContent CandidateReady => GeoEditorLocalization.Content(
             GeoEditorLocalization.Tr("Candidate ready to apply"),
-            GeoEditorLocalization.Tr("Whether a calculated, unapplied candidate exists. Yes does not mean it is used for conversion; Apply Candidate activates it."));
+            GeoEditorLocalization.Tr("Whether a calculated, unapplied candidate exists. Yes does not mean it is used for conversion; Apply to scene activates it."));
         internal static GUIContent ActiveCalibration => GeoEditorLocalization.Content(
             GeoEditorLocalization.Tr("Active calibration"),
             GeoEditorLocalization.Tr("Whether an applied calibration exists. It may differ from an edited Profile, and does not guarantee that the current Root transform is valid."));

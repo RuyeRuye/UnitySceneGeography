@@ -20,7 +20,6 @@ namespace SceneGeography.Tests
                 reference.SynchronizeAutomatically = false;
                 reference.TrySetRoot(root.transform, out _);
                 GeoTestData.FillProfile(profile, GeoCalibrationMode.Spatial);
-                reference.TrySetLocalFrameId(profile.localFrameId, out _);
                 var facing = poi.AddComponent<GeoOrientation>();
                 facing.Configure(reference, GeoOrientationRequest.ForHeading(GeoHeading.FromDegrees(42), new GeoRotationOffset(0, 20, 30)), Quaternion.Euler(0, 90, 0));
                 var reporter = poi.AddComponent<GeoOrientationReporter>();

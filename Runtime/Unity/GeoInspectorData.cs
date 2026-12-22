@@ -269,12 +269,11 @@ namespace SceneGeography
         /// <summary>允许的 ENU 三维半径上限，单位现实米，不只是水平距离。</summary>
         [Tooltip("Maximum ENU 3D radius in real meters, not just horizontal distance.")]
         public double maximumDistanceMeters = 5000;
-        internal GeoCalibrationOptions Build(string frameId) => new GeoCalibrationOptions
+        internal GeoCalibrationOptions Build() => new GeoCalibrationOptions
         {
             ReferenceOrigin = useExplicitOrigin
                 ? (Wgs84Coordinate?)Wgs84Coordinate.FromDegrees(originLatitudeDegrees, originLongitudeDegrees, originEllipsoidHeightMeters)
                 : null,
-            ExpectedLocalFrameId = frameId,
             MinimumBaselineMeters = minimumBaselineMeters,
             NearCollinearRatioThreshold = nearCollinearRatio,
             MinimumScale = minimumScale,

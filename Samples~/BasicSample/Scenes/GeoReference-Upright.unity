@@ -185,7 +185,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: SceneGeography.Unity::SceneGeography.GeoReference
   root: {fileID: 387115331}
-  localFrameId: synthetic-block-v1
   hasTransformRoot: 1
   profile: {fileID: 11400000, guid: 6a75d86197fd3cd479535021aded688e, type: 2}
   initializeOnEnable: 0

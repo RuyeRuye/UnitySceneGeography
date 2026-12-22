@@ -31,19 +31,22 @@ namespace SceneGeography.Editor
             toolbar.Add(new ToolbarButton(() => ReadScene(true)) { text = GeoEditorLocalization.Tr("Read scene"), tooltip = GeoEditorLocalization.Tr("Read all loaded normal scenes and reset filters. Do not reload the draft, save, or apply.") });
             toolbar.Add(new ToolbarButton(() => ReadScene(false)) { text = GeoEditorLocalization.Tr("Refresh scene"), tooltip = GeoEditorLocalization.Tr("Refresh the list and status while preserving filters, the draft, and valid capture selections.") });
             AddLanguageSetting(toolbar);
-            toolbar.Add(new ToolbarSpacer());
-            calculate = Action(toolbar, GeoEditorLocalization.Tr("Calculate candidate"), () => Run(() => model.Calculate(), GeoEditorLocalization.Tr("Candidate calculated; no assets were saved and calibration was not applied.")));
-            save = Action(toolbar, GeoEditorLocalization.Tr("Save to Profile"), () => Save(false));
-            apply = Action(toolbar, GeoEditorLocalization.Tr("Apply candidate (preview only)"), () => Run(() => model.Apply(), GeoEditorLocalization.Tr("Candidate applied for preview; no assets were saved.")));
-            saveApply = Action(toolbar, GeoEditorLocalization.Tr("Save and apply"), () => Save(true));
-            saveAs = Action(toolbar, GeoEditorLocalization.Tr("Save as new Profile…"), SaveAs);
+            rootVisualElement.Add(toolbar);
+            var actions = new Toolbar { name = "calibration-actions" };
+            actions.style.flexShrink = 0;
+            actions.style.flexWrap = Wrap.Wrap;
+            actions.style.height = StyleKeyword.Auto;
+            calculate = Action(actions, GeoEditorLocalization.Tr("Calculate candidate"), () => Run(() => model.Calculate(), GeoEditorLocalization.Tr("Candidate calculated; no assets were saved and calibration was not applied.")));
+            apply = Action(actions, GeoEditorLocalization.Tr("Apply to scene"), () => Run(() => model.Apply(), GeoEditorLocalization.Tr("Applied to scene. Profile unchanged.")));
+            save = Action(actions, GeoEditorLocalization.Tr("Save to Profile"), () => Save(false));
+            saveApply = Action(actions, GeoEditorLocalization.Tr("Save and apply"), () => Save(true));
+            saveAs = Action(actions, GeoEditorLocalization.Tr("Save as new Profile…"), SaveAs);
             saveApply.tooltip = GeoEditorLocalization.Tr("If the target Profile differs from the Reference's assigned Profile, enable the binding option first.");
             calculate.name = "calculate-candidate";
             save.name = "save-profile";
             apply.name = "apply-candidate";
             saveApply.name = "save-and-apply";
             saveAs.name = "save-as-profile";
-            rootVisualElement.Add(toolbar);
 
             var split = new TwoPaneSplitView(0, 420, TwoPaneSplitViewOrientation.Horizontal) { name = "main-split" };
             split.style.flexGrow = 1; split.style.flexBasis = 0; split.style.minHeight = 0;
@@ -111,6 +114,7 @@ namespace SceneGeography.Editor
             status.style.unityTextAlign = TextAnchor.MiddleLeft;
             status.style.textOverflow = TextOverflow.Ellipsis; status.style.overflow = Overflow.Hidden;
             rootVisualElement.Add(status);
+            rootVisualElement.Add(actions);
             RebuildMarkers(); ShowPage(detailPage);
             buildingUI = false;
             RefreshStatus();
@@ -121,8 +125,7 @@ namespace SceneGeography.Editor
         {
             details.Add(Heading(reference == null ? GeoEditorLocalization.Tr("Select a Reference on the left") : reference.name + GeoEditorLocalization.Tr(" · Calibration settings")));
             details.Add(Text(reference == null ? GeoEditorLocalization.Tr("Read the scene, then click Edit calibration in a Reference group.") : GeoCalibrationSceneEntry.HierarchyPath(reference.transform), true));
-            summary = Text(""); details.Add(summary);
-            application = Text("", true); details.Add(application);
+            details.Add(Heading(GeoEditorLocalization.Tr("1. Choose a Profile")));
             profileField = new ObjectField(GeoEditorLocalization.Tr("Target Profile")) { objectType = typeof(GeoCalibrationProfile), allowSceneObjects = false, value = profile };
             profileField.RegisterValueChangedCallback(evt =>
             {
@@ -130,26 +133,48 @@ namespace SceneGeography.Editor
                 profileField.SetValueWithoutNotify(profile);
             });
             details.Add(profileField);
+            application = Text("", true); application.name = "active-source"; details.Add(application);
+            bindOnly = Action(details, GeoEditorLocalization.Tr("Bind existing Profile only"), () =>
+            {
+                if (CanBindExisting())
+                {
+                    GeoCalibrationWorkbenchData.Bind(reference, profile);
+                    ReadScene(false);
+                    operationMessage = GeoEditorLocalization.Tr("Profile bound. No draft changes saved or calibration applied.");
+                    RefreshStatus();
+                }
+            });
+            bindOnly.name = "bind-existing";
+            bindOnly.tooltip = GeoEditorLocalization.Tr("Switch the assigned asset without saving the draft or applying calibration.");
             details.Add(Text(GeoEditorLocalization.Tr("These settings are a working draft. The Profile asset is unchanged until saved."), true));
             details.Add(new Button(() => SetContext(reference, profile, selection.ToArray())) { text = GeoEditorLocalization.Tr("Reload target Profile (discard draft)") });
             bind = new Toggle(GeoEditorLocalization.Tr("Bind the target Profile to the current Reference when saving"));
             bind.RegisterValueChangedCallback(_ => RefreshStatus());
             details.Add(bind);
+            details.Add(Heading(GeoEditorLocalization.Tr("2. Choose mode and select Markers on the left")));
             var presets = new Toolbar(); presets.style.flexWrap = Wrap.Wrap; presets.style.height = StyleKeyword.Auto;
-            presets.Add(new Label(GeoEditorLocalization.Tr("Mode presets:")));
+            modeInfo = new Label(); presets.Add(modeInfo);
             AddPreset(presets, GeoEditorLocalization.Tr("Single anchor + heading"), GeoCalibrationMode.SingleAnchor);
             AddPreset(presets, GeoEditorLocalization.Tr("Upright block"), GeoCalibrationMode.Upright);
             AddPreset(presets, GeoEditorLocalization.Tr("Full spatial"), GeoCalibrationMode.Spatial);
             details.Add(presets);
-            details.Add(Text(GeoEditorLocalization.Tr("Presets only change the mode. SingleAnchor: exactly 1 Fit; Upright: at least 2 with a horizontal baseline; Spatial: at least 3 non-collinear Fit points."), true));
-            settings = new VisualElement(); details.Add(settings); BuildSettings();
-            replace = new Toggle(GeoEditorLocalization.Tr("Replace the entire point set (default: merge by ID and preserve unselected points)"));
+            details.Add(Text(GeoEditorLocalization.Tr("SingleAnchor: selecting one Fit replaces the previous anchor. Other points merge by ID. Upright needs 2 horizontally separated Fit points, Spatial needs 3 non-collinear Fit points."), true));
+            replace = new Toggle(GeoEditorLocalization.Tr("Keep only selected Markers (removes unselected Fit and Check points)"));
+            replace.name = "keep-selected-only";
             replace.SetValueWithoutNotify(model.ReplacePoints);
             replace.RegisterValueChangedCallback(evt => { model.ReplacePoints = evt.newValue; model.Invalidate(); RefreshStatus(); });
             details.Add(replace);
             profileOnly = Text("", true); details.Add(profileOnly);
+            var parameters = new Foldout { text = GeoEditorLocalization.Tr("Calibration settings"), value = false, name = "parameters" };
+            settings = new VisualElement(); parameters.Add(settings); details.Add(parameters); BuildSettings();
+            details.Add(Heading(GeoEditorLocalization.Tr("3. Review changes, then apply or save below")));
+            summary = Text(""); details.Add(summary);
+            validation = Text(""); validation.name = "check-quality"; details.Add(validation);
             details.Add(Text(GeoEditorLocalization.Tr("Saving assets is not applying calibration. After Undo or script reload, calculate and apply again."), true));
         }
+
+        bool CanBindExisting() => !Application.isPlaying && GeoCalibrationWorkbenchData.IsSceneComponent(reference) &&
+            profile != null && AssetDatabase.Contains(profile) && GeoCalibrationWorkbenchData.AssignedProfile(reference) != profile;
 
         void ShowPage(int index)
         {
@@ -213,7 +238,7 @@ namespace SceneGeography.Editor
         {
             if (markers == null) return;
             float scroll = markers.scrollOffset.y;
-            markers.Clear(); markerLabels.Clear();
+            markers.Clear(); markerLabels.Clear(); unmatchedLabels.Clear();
             var visible = inventory.Entries.Where(x => x.Matches(componentFilter, search)).ToArray();
             sceneSummary.text = GeoEditorLocalization.Format("{0} scenes · {1} References · showing {2}/{3} object entries", inventory.Scenes.Length, inventory.References.Length, visible.Length, inventory.Entries.Length);
             foreach (var scene in inventory.Scenes)
@@ -250,20 +275,23 @@ namespace SceneGeography.Editor
                         var actions = Row();
                         var select = Action(actions, GeoEditorLocalization.Tr("Select visible Markers"), () =>
                         {
-                            foreach (var point in points) if (!model.Selected.Contains(point)) model.Selected.Add(point);
-                            SelectionChanged(); RebuildMarkers();
+                            foreach (var point in points.Where(GeoCalibrationWorkbenchData.IsVisibleMarker)) if (!model.Selected.Contains(point)) model.Selected.Add(point);
+                            RebuildMarkers(); SelectionChanged();
                         });
                         var clear = Action(actions, GeoEditorLocalization.Tr("Deselect visible Markers"), () =>
                         {
-                            foreach (var point in points)
+                            foreach (var point in points.Where(GeoCalibrationWorkbenchData.IsVisibleMarker))
                                 if (!model.PointEdits.replacements.Any(x => x.marker == point)) model.Selected.Remove(point);
-                            SelectionChanged(); RebuildMarkers();
+                            RebuildMarkers(); SelectionChanged();
                         });
                         select.name = "select-visible-" + owner.GetInstanceID();
                         clear.name = "deselect-visible-" + owner.GetInstanceID();
                         select.SetEnabled(points.Length > 0 && !Application.isPlaying);
                         clear.SetEnabled(points.Length > 0 && !Application.isPlaying);
                         clear.tooltip = GeoEditorLocalization.Tr("Replacement targets remain selected until their replacement is undone. Other visible Markers can be deselected.");
+                        var restore = Action(actions, GeoEditorLocalization.Tr("Restore all from Profile…"), () => RestoreFromProfile(null));
+                        restore.name = "restore-all";
+                        restore.SetEnabled(profile != null && !Application.isPlaying);
                         group.Add(actions);
                     }
                     foreach (var entry in filtered) AddSceneRow(group, entry);
@@ -343,7 +371,22 @@ namespace SceneGeography.Editor
             var path = Text(entry.Path, true); path.style.fontSize = 10; row.Add(path);
             if (marker != null)
             {
-                var label = Text(""); row.Add(label); markerLabels[marker] = label;
+                var label = Text("");
+                label.name = "sync-" + marker.GetInstanceID();
+                row.Add(label);
+                var changes = Group("changes-" + marker.GetInstanceID(), GeoEditorLocalization.Tr("Changed fields · Profile → Scene"), false);
+                var values = Text("", true);
+                changes.Add(values);
+                row.Add(changes);
+                Button restore = null;
+                if (marker.reference == reference && profile != null &&
+                    (profile.points ?? Array.Empty<GeoControlPointSettings>()).Any(x => x != null && x.id == marker.pointId))
+                {
+                    restore = Action(row, GeoEditorLocalization.Tr("Restore from Profile…"), () => RestoreFromProfile(marker.pointId));
+                    restore.name = "restore-" + marker.GetInstanceID();
+                    restore.SetEnabled(!Application.isPlaying);
+                }
+                markerLabels[marker] = (label, changes, values, restore);
                 AddReplacementAction(row, marker);
             }
             else
@@ -450,29 +493,70 @@ namespace SceneGeography.Editor
             BackupDraft();
             if (pointRowsKey != PointRowsKey()) RebuildMarkers();
             bool valid = model.Build();
+            modeInfo.text = GeoEditorLocalization.Tr("Mode presets:") + " " + model.Draft.mode;
+            foreach (var pair in unmatchedLabels)
+            {
+                var id = pair.Key.id;
+                pair.Value.text = GeoEditorLocalization.Tr("Configuration only: no scene Marker found");
+                if (model.AnchorChange != null && model.AnchorChange.oldId == id)
+                    pair.Value.text += GeoEditorLocalization.Format(" · Will be replaced by {0}", model.AnchorChange.newId);
+                else if (model.Removed.Contains(id)) pair.Value.text += GeoEditorLocalization.Tr(" · Will leave Profile");
+            }
+            bindOnly.style.display = CanBindExisting() ? DisplayStyle.Flex : DisplayStyle.None;
             bool ready = model.CandidateIsCurrent();
             string json = GeoCalibrationWorkbenchData.Json(model.Draft);
             if (json != lastDraftJson) { lastDraftJson = json; UpdateFieldRules(); }
+            // 同一轮刷新复用场景清单，避免每个点都重新查找并排序整个场景。
+            var lookup = inventory.Entries.SelectMany(x => x.Components).OfType<GeoControlPointMarker>()
+                .Where(x => x != null).ToLookup(x => (x.reference, x.pointId));
             foreach (var pair in markerLabels)
             {
                 if (pair.Key == null) { hierarchyDirty = true; continue; }
                 var marker = pair.Key;
                 var target = marker.reference == reference ? profile : GeoCalibrationWorkbenchData.AssignedProfile(marker.reference);
-                var state = GeoCalibrationWorkbenchData.GetMarkerStatus(marker, target);
-                pair.Value.text = GeoEditorLocalization.Format("{0} · {1} · weight {2}\n{3}", marker.pointId, marker.role, marker.weight, state.Message);
-                pair.Value.style.color = state.IsSynchronized ? Success : Warning;
+                var state = GeoCalibrationWorkbenchData.GetMarkerStatus(marker, target, lookup);
+                var (label, changes, values, restore) = pair.Value;
+                if (restore != null) restore.style.display = state.IsSynchronized ? DisplayStyle.None : DisplayStyle.Flex;
+                changes.style.display = state.Differences == null ? DisplayStyle.None : DisplayStyle.Flex;
+                values.text = state.Differences ?? "";
+                label.text = GeoEditorLocalization.Format("{0} · {1} · weight {2}\n{3}", marker.pointId, marker.role, marker.weight, state.Message);
+                bool outgoing = marker.reference == reference && model.Removed.Contains(marker.pointId);
+                if (outgoing) label.text += model.AnchorChange != null && model.AnchorChange.oldId == marker.pointId
+                    ? GeoEditorLocalization.Format(" · Will be replaced by {0}", model.AnchorChange.newId)
+                    : GeoEditorLocalization.Tr(" · Will leave Profile");
+                else if (valid && model.Selected.Contains(marker) && !state.IsSynchronized)
+                {
+                    var change = model.AnchorChange != null && model.AnchorChange.newId == marker.pointId ? model.AnchorChange :
+                        model.PointEdits.replacements.FirstOrDefault(x => x.marker == marker);
+                    label.text += change != null ? GeoEditorLocalization.Format(" · Will replace {0}", change.oldId) :
+                        GeoEditorLocalization.Tr(" · Will sync to Profile");
+                }
+                if (!GeoCalibrationWorkbenchData.IsVisibleMarker(marker)) label.text += GeoEditorLocalization.Tr(" · Hidden or disabled");
+                label.style.color = outgoing ? Danger : state.IsSynchronized ? Success : Warning;
             }
-            var visible = new HashSet<GeoControlPointMarker>(inventory.Entries.Where(x => x.Reference == reference && x.Matches(componentFilter, search)).Select(x => x.Marker).Where(x => x != null));
+            var visible = new HashSet<GeoControlPointMarker>(inventory.Entries.Where(x => x.Reference == reference && x.Matches(componentFilter, search)).Select(x => x.Marker).Where(GeoCalibrationWorkbenchData.IsVisibleMarker));
             int hidden = model.Selected.Count(x => !visible.Contains(x));
-            summary.text = GeoEditorLocalization.Format("Capture selection: {0} Markers ({1} hidden by filters); add {2}, update {3}, replace {4}, remove {5}", model.Selected.Count, hidden, model.Added, model.Updated, model.PointEdits.replacements.Count, Math.Max(0, model.Removed.Count - model.PointEdits.replacements.Count)) +
+            summary.text = GeoEditorLocalization.Format("Capture selection: {0} Markers ({1} hidden or filtered); add {2}, update {3}, replace {4}, remove {5}", model.Selected.Count, hidden, model.Added, model.Updated, model.ReplacementCount, Math.Max(0, model.Removed.Count - model.ReplacementCount)) +
                 (model.Removed.Count == 0 ? "" : Environment.NewLine + model.PointChangeDetails());
             var sceneIds = new HashSet<string>(inventory.Entries.Where(x => x.Reference == reference && x.Marker != null).Select(x => x.Marker.pointId));
             var absent = model.Draft == null ? Array.Empty<string>() : (model.Draft.points ?? Array.Empty<GeoControlPointSettings>()).Where(x => x != null && !sceneIds.Contains(x.id)).Select(x => x.id).ToArray();
             profileOnly.text = absent.Length == 0 ? "" : GeoEditorLocalization.Tr("Configuration-only points (inspect, remove, or undo in the left list): ") + string.Join(", ", absent);
+            validation.text = "";
+            if (valid && !model.Proposal.points.Any(x => x.role == GeoControlPointRole.Check))
+            {
+                validation.text = GeoCalibrationApplicationState.NoCheckWarning(model.Proposal.mode);
+                validation.style.color = Warning;
+            }
+            else if (ready && model.Report?.CheckMetrics is GeoResidualStatistics metrics)
+            {
+                validation.text = GeoEditorLocalization.Format("Check: {0} · 3D RMS {1:G4} m · Max {2:G4} m",
+                    model.Report.CheckCount, metrics.SpatialRmsMeters, metrics.MaximumResidualMeters);
+                validation.style.color = Muted;
+            }
             application.text = GeoCalibrationApplicationState.Describe(reference, profile) + (ready ? GeoEditorLocalization.Tr("\nCandidate calculated, not applied.") : GeoEditorLocalization.Tr("\nNo applicable candidate.")) +
                 (model.HasDraftEdits ? GeoEditorLocalization.Tr("\nThe working draft has unsaved parameter or point changes.") : "");
             string hint = Application.isPlaying ? GeoEditorLocalization.Tr("Play mode is read-only; no capture or asset writes.") :
-                GeoEditorLocalization.Format("Current: {0} · {1} selected Markers ({2} hidden) · merge by ID by default; browsing and filtering do not change capture selection.", (reference == null ? GeoEditorLocalization.Tr("No Reference selected") : reference.name), model.Selected.Count, hidden);
+                GeoEditorLocalization.Format("Current: {0} · {1} selected Markers ({2} hidden) · hidden selections are still included.", (reference == null ? GeoEditorLocalization.Tr("No Reference selected") : reference.name), model.Selected.Count, hidden);
             status.text = (model.Error ?? operationMessage ?? hint).Replace("\n", " ");
             status.tooltip = status.text + "\n" + application.text + "\n" + summary.text;
             status.style.color = !string.IsNullOrEmpty(model.Error) || operationFailed ? Warning : Muted;

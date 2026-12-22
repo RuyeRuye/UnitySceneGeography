@@ -142,7 +142,6 @@ namespace SceneGeography.Tests
             {
                 var reference = host.AddComponent<GeoReference>();
                 GeoTestData.FillProfile(profile, GeoCalibrationMode.Spatial);
-                reference.TrySetLocalFrameId(profile.localFrameId, out _);
                 reference.TrySetRoot(root.transform, out _);
                 Assert.That(profile.TryBuildRequest(out var request, out _), Is.True);
                 Assert.That(reference.TryInitialize(request, out _, out var error), Is.True, error.ToString());
@@ -179,7 +178,6 @@ namespace SceneGeography.Tests
             {
                 var reference = host.AddComponent<GeoReference>();
                 GeoTestData.FillProfile(profile, GeoCalibrationMode.Spatial);
-                reference.TrySetLocalFrameId(profile.localFrameId, out _);
                 reference.TrySetRoot(root.transform, out _);
                 root.transform.SetPositionAndRotation(new Vector3(20, -4, 40), Quaternion.Euler(14, 70, -9));
                 root.transform.localScale = Vector3.one * 2;

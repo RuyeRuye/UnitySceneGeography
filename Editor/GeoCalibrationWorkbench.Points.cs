@@ -12,6 +12,7 @@ namespace SceneGeography.Editor
     {
         [SerializeField] GeoPointEdits pointEditsBackup;
         string pointRowsKey;
+        readonly Dictionary<GeoControlPointSettings, Label> unmatchedLabels = new Dictionary<GeoControlPointSettings, Label>();
 
         GeoCalibrationProfile WorkingProfile(GeoReference owner) => owner == reference
             ? model.Draft : GeoCalibrationWorkbenchData.AssignedProfile(owner);
@@ -55,7 +56,9 @@ namespace SceneGeography.Editor
                 row.style.marginLeft = 5;
                 row.Add(Badge(GeoEditorLocalization.Tr("Configuration point"), Muted));
                 row.Add(Text(point.id + " · " + point.role + GeoEditorLocalization.Tr(" · weight ") + point.weight));
-                row.Add(Text(state, true));
+                var stateLabel = Text(state, true);
+                row.Add(stateLabel);
+                if (current && replacement == null && !removed) unmatchedLabels[point] = stateLabel;
                 var details = new Foldout { text = GeoEditorLocalization.Tr("Inspect configuration values"), value = false };
                 details.Add(Text(GeoEditorLocalization.Format("Root-local position: {0:G17}, {1:G17}, {2:G17}", point.localPosition.x, point.localPosition.y, point.localPosition.z), true));
                 var coordinate = point.coordinate;
@@ -77,6 +80,12 @@ namespace SceneGeography.Editor
                 };
                 button.SetEnabled(current && !Application.isPlaying);
                 if (!removed && replacement == null) button.style.color = Danger;
+                if (current && profile != null && replacement == null && !removed && !string.IsNullOrWhiteSpace(point.id))
+                {
+                    var create = Action(row, GeoEditorLocalization.Tr("Create Marker…"), () => RestoreFromProfile(point.id));
+                    create.name = "create-marker-" + point.id;
+                    create.SetEnabled(!Application.isPlaying);
+                }
                 row.Add(button);
                 parent.Add(row);
                 count++;

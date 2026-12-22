@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SceneGeography.Editor")]
+
 namespace SceneGeography
 {
     /// <summary>本轮同步合并的标定、Root 姿态、有效性或清除变化。</summary>
@@ -59,7 +61,11 @@ namespace SceneGeography
         internal int ConfigurationVersion { get; }
         internal GeoCalibrationSolution Solution { get; }
         internal Transform Root { get; }
-        internal string LocalFrameId { get; }
+        internal GeoCalibrationProfile Source { get; set; }
+#if UNITY_EDITOR
+        // 资产可能在应用后被编辑。编辑器比较计算时的输入快照，不能从可变资产反推当前解。
+        internal string SourceJson { get; set; }
+#endif
 
         internal GeoCalibrationCandidate(GeoReference owner, int configuration, long version, GeoCalibrationSolution solution)
         {
@@ -68,7 +74,6 @@ namespace SceneGeography
             BaseCalibrationVersion = version;
             Solution = solution;
             Root = owner.Root;
-            LocalFrameId = owner.LocalFrameId;
         }
     }
 
@@ -89,10 +94,6 @@ namespace SceneGeography
         [SerializeField]
         Transform root;
 
-        /// <summary>模型局部坐标版本标识，建议与 Profile 一致；不是 EPSG 编号。初始化后更换需先 Clear。</summary>
-        [Tooltip("Model-local coordinate convention/version ID. Match the Profile; this is not an EPSG code. Clear before changing after initialization.")]
-        [SerializeField]
-        string localFrameId;
         [SerializeField, HideInInspector]
         bool hasTransformRoot;
 
@@ -130,9 +131,6 @@ namespace SceneGeography
         /// <summary>模型局部空间的参考 Transform；显式 null 使用世界模式，已配置 Root 销毁不自动回退。</summary>
         public Transform Root => root;
 
-        /// <summary>模型局部坐标约定的身份标识，不是 EPSG 编号。</summary>
-        public string LocalFrameId => localFrameId;
-
         /// <summary>是否存在已生效的数学标定解；不等于 Root 当前世界映射一定有效。</summary>
         public bool IsInitialized => frame != null;
 
@@ -144,6 +142,15 @@ namespace SceneGeography
 
         /// <summary>当前已生效标定的报告，失败重标定不替换它；Clear 后为空。</summary>
         public GeoCalibrationReport CurrentReport { get; private set; }
+
+        /// <summary>启用时用于自动初始化的资产。运行时应用其他配置不会改写此引用。</summary>
+        public GeoCalibrationProfile AssignedProfile => profile;
+
+        /// <summary>当前解来自的配置资产。未初始化、直接提交请求或使用未保存草稿时为空。资产后续编辑不会自动重算。</summary>
+        public GeoCalibrationProfile ActiveProfile { get; private set; }
+#if UNITY_EDITOR
+        internal string ActiveProfileJson { get; private set; }
+#endif
 
         /// <summary>最近一次 Root 捕获或同步错误，不代表独立局部数学映射失效。</summary>
         public GeoError LastWorldMappingError { get; private set; }
@@ -164,8 +171,7 @@ namespace SceneGeography
             hasTransformRoot |= !ReferenceEquals(root, null);
             if (initializeOnEnable && profile != null)
             {
-                if (!profile.TryBuildRequest(out var request, out var error) ||
-                    !TryInitialize(request, out _, out error))
+                if (!TryInitializeFromProfile(profile, out _, out var error))
                 {
                     Debug.LogError(error.ToString(), this);
                 }
@@ -242,28 +248,7 @@ namespace SceneGeography
             return true;
         }
 
-        /// <summary>仅在未初始化时更改模型局部坐标身份；更换前需 Clear，待提交旧候选随之失效。</summary>
-        public bool TrySetLocalFrameId(string id, out GeoError error)
-        {
-            if (!MutationAllowed(out error))
-            {
-                return false;
-            }
-
-            if (IsInitialized)
-            {
-                return GeoError.Fail(
-                    GeoErrorCode.LocalFrameIdChangeRequiresClear,
-                    "Clear before changing LocalFrameId.",
-                    out error);
-            }
-
-            localFrameId = id;
-            configurationVersion++;
-            return true;
-        }
-
-        /// <summary>复制输入求解候选并检查 Root/FrameId，不提交标定、不写物体；失败保留当前解。</summary>
+        /// <summary>复制输入求解候选并检查 Root，不提交标定、不写物体；失败保留当前解。</summary>
         public bool TryPrepareCalibration(
             GeoCalibrationRequest request,
             out GeoCalibrationCandidate candidate,
@@ -285,13 +270,6 @@ namespace SceneGeography
                 return false;
             }
 
-            if (!string.IsNullOrEmpty(request.Options.ExpectedLocalFrameId) &&
-                !string.Equals(request.Options.ExpectedLocalFrameId, localFrameId, StringComparison.Ordinal))
-            {
-                error = new GeoError(GeoErrorCode.LocalFrameIdMismatch, "Profile and model local frame IDs do not match.");
-                report.Failure = error;
-                return false;
-            }
 
             hasTransformRoot |= !ReferenceEquals(root, null);
             if (!CaptureRoot(out error))
@@ -305,7 +283,6 @@ namespace SceneGeography
                 return false;
             }
 
-            report.LocalFrameId = localFrameId;
             candidate = new GeoCalibrationCandidate(this, configurationVersion, CalibrationVersion, solution);
             return true;
         }
@@ -321,8 +298,7 @@ namespace SceneGeography
             if (candidate == null || !ReferenceEquals(candidate.Owner, this) ||
                 candidate.BaseCalibrationVersion != CalibrationVersion ||
                 candidate.ConfigurationVersion != configurationVersion ||
-                !ReferenceEquals(candidate.Root, root) ||
-                !string.Equals(candidate.LocalFrameId, localFrameId, StringComparison.Ordinal))
+                !ReferenceEquals(candidate.Root, root))
             {
                 return GeoError.Fail(
                     GeoErrorCode.StaleCalibrationCandidate,
@@ -338,11 +314,32 @@ namespace SceneGeography
             // 前面的检查均完成后才替换生效解：失败路径不得破坏旧报告、版本或绑定姿态。
             frame = candidate.Solution.Frame;
             CurrentReport = candidate.Report;
+            // 绑定回调可在同步期间查询来源，必须和新解一起提交，失败时保留原来源。
+            ActiveProfile = candidate.Source;
+#if UNITY_EDITOR
+            ActiveProfileJson = candidate.SourceJson;
+#endif
             CalibrationVersion++;
             snapshot = null;
             pendingChanges |= GeoReferenceChangeFlags.CalibrationChanged;
             SynchronizeBindings();
             return true;
+        }
+
+        /// <summary>在 Unity 主线程从非空配置求解并应用，保持 Inspector 绑定不变。成功返回 true 并刷新绑定；
+        /// 失败保留原解并返回错误。请求构建失败时 report 为空，求解失败时可检查报告。</summary>
+        public bool TryInitializeFromProfile(GeoCalibrationProfile source, out GeoCalibrationReport report, out GeoError error)
+        {
+            report = null;
+            if (source == null)
+                return GeoError.Fail(GeoErrorCode.InvalidConfiguration, "A calibration profile is required.", out error);
+            if (!source.TryBuildRequest(out var request, out error) ||
+                !TryPrepareCalibration(request, out var candidate, out report, out error)) return false;
+            candidate.Source = source;
+#if UNITY_EDITOR
+            candidate.SourceJson = JsonUtility.ToJson(source);
+#endif
+            return TryApplyCalibration(candidate, out error);
         }
 
         /// <summary>求解并提交请求；成功刷新绑定，失败保留旧解和 CurrentReport。</summary>
@@ -366,6 +363,10 @@ namespace SceneGeography
 
             frame = null;
             CurrentReport = null;
+            ActiveProfile = null;
+#if UNITY_EDITOR
+            ActiveProfileJson = null;
+#endif
             snapshot = null;
             CalibrationVersion++;
             pendingChanges |= GeoReferenceChangeFlags.Cleared;

@@ -22,7 +22,6 @@ namespace SceneGeography.Tests
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
             reference = host.AddComponent<GeoReference>();
             GeoTestData.FillProfile(profile, GeoCalibrationMode.Spatial);
-            reference.TrySetLocalFrameId(profile.localFrameId, out _);
             Assert.That(GeoCalibrationEditorUtility.TryInitializeFromProfile(reference, profile, out _, out var error), Is.True, error.ToString());
         }
 

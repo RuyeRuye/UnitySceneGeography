@@ -60,8 +60,7 @@ namespace SceneGeography.Samples
             normalScale = sceneRoot.localScale;
             if (!reference.IsInitialized)
             {
-                if (!reference.TrySetRoot(sceneRoot, out var error) ||
-                    !reference.TrySetLocalFrameId(profile.localFrameId, out error))
+                if (!reference.TrySetRoot(sceneRoot, out var error))
                 {
                     Status = error.ToString();
                     return;

@@ -33,7 +33,6 @@ namespace SceneGeography
             }
 
             var options = request.Options;
-            report.LocalFrameId = options.ExpectedLocalFrameId;
             if (!options.TryValidate(out error))
             {
                 report.Failure = error;
@@ -453,7 +452,6 @@ namespace SceneGeography
             add(request.Scale.Kind);
             add(request.Scale.Value);
             var options = request.Options;
-            add(options.ExpectedLocalFrameId);
             add(options.ReferenceOrigin.HasValue);
             if (options.ReferenceOrigin.HasValue)
             {

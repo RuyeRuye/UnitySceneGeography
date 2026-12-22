@@ -106,9 +106,6 @@ namespace SceneGeography
         /// <summary>可选固定 ENU 原点，必须为 WGS84 椭球高；为空时由 Fit 点 ECEF 加权中心计算。</summary>
         public Wgs84Coordinate? ReferenceOrigin { get; set; }
 
-        /// <summary>预期模型局部坐标身份；非空时 Unity Reference 要求与其标识一致。</summary>
-        public string ExpectedLocalFrameId { get; set; }
-
         /// <summary>最小地理基线判定阈值，单位现实米。</summary>
         public double MinimumBaselineMeters { get; set; } = .01;
 
@@ -447,9 +444,6 @@ namespace SceneGeography
 
         /// <summary>本次使用的水平转换算法及收敛信息。</summary>
         public GeoConversionMetadata ConversionMetadata { get; internal set; }
-
-        /// <summary>模型局部坐标约定的身份标识，不是 EPSG 编号。</summary>
-        public string LocalFrameId { get; internal set; }
 
         /// <summary>覆盖求解输入与设置的稳定追踪指纹，不是加密签名。</summary>
         public string DataFingerprint { get; internal set; }

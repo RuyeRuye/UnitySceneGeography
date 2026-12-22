@@ -5,7 +5,6 @@ namespace SceneGeography.Tests
 {
     public static class GeoTestData
     {
-        public const string FrameId = "synthetic-block-v1";
         public static readonly Wgs84Coordinate Origin = Wgs84Coordinate.FromDegrees(31.2304, 121.4737, 15);
         public static readonly GeoVector3d[] EnuPoints =
         {
@@ -54,7 +53,6 @@ namespace SceneGeography.Tests
         public static void FillProfile(GeoCalibrationProfile profile, GeoCalibrationMode mode)
         {
             profile.schemaVersion = 1;
-            profile.localFrameId = FrameId;
             profile.mode = mode;
             profile.localUp = Vector3.up;
             profile.localHeadingDirection = ModelRotation(mode) * Vector3.forward;

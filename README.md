@@ -37,13 +37,13 @@ Sample coordinates and geometry are synthetic. Real models need their own contro
 
 1. **Choose a stable model root.** Place the model under a Transform such as `GeographicRoot`. This becomes the geographic Root; it does not need a geographic component.
 2. **Check scaling.** The combined world transform of Root and its ancestors must contain only translation, rotation and positive uniform scale. Nonuniform scale, reflection, shear and zero scale are rejected. POI parent transforms have the same restrictions.
-3. **Add a manager.** Attach `GeoReference` to an empty GameObject and assign Root. Leave Root empty to work directly in world space. Set Local Frame Id, for example `block-a-model-v1`, to identify the model's local coordinate convention.
-4. **Create a calibration asset.** Use **Create > Scene Geography > Calibration Profile** in the Project window. Set the same Local Frame Id and choose a calibration mode.
+3. **Add a manager.** Attach `GeoReference` to an empty GameObject and assign Root. Leave Root empty to work directly in world space.
+4. **Create a calibration asset.** Use **Create > Scene Geography > Calibration Profile** in the Project window. Choose a mode.
 5. **Enter corresponding points.** Each point needs a Root-local model position, geographic coordinate, horizontal coordinate type and height reference. Prefer well-distributed Fit points and one or two independent Check points.
 6. **Calculate and inspect.** Assign Profile to Reference and click **Calculate Candidate (no object writes)**. Review scale, residuals and diagnostics.
 7. **Add POIs.** Attach `GeoAnchor` to each POI and configure Reference, coordinate and offsets. Add `GeoOrientation` if it also needs a geographic rotation.
-8. **Preview.** Click **Apply Candidate** on Reference. Enabled bindings update once. Check the resulting positions and rotations.
-9. **Initialize at runtime.** Enable Initialize On Enable for a static scene, or call `TryInitialize` once the asynchronously loaded model, Root and configuration are ready.
+8. **Apply to scene.** Click **Apply to scene** on Reference. Enabled bindings update once. Check the resulting positions and rotations.
+9. **Initialize at runtime.** Enable Initialize On Enable for a static scene, or call `TryInitializeFromProfile` once the asynchronously loaded model, Root and configuration are ready.
 10. **Connect the player.** Keep the player's own movement controller. Add `GeoPositionReporter` to display coordinates; do not add a continuously positioning Anchor to a freely moving player.
 
 Keep POI anchors as siblings under Root where possible, with labels and visuals below each anchor. Avoid parenting one geographic anchor under another: automatic updates do not solve arbitrary transform dependency graphs.
@@ -69,12 +69,17 @@ Place empty GameObjects at known model positions and add GeoControlPointMarker. 
 - The top toolbar contains read/refresh scene, calculate, save and apply actions. The center is a two-pane workspace; the bottom is a single status line with full details on hover. There is no top-level Reference picker or duplicate asset-navigation button.
 - The left hierarchy is scene → Reference → related objects, with themed cards and explicit Marker, Anchor, Orientation and Reporter badges. Each Reference shows its read-only scene reference, assigned Profile, asset path and component counts. Use “Edit calibration” to activate it. Inactive objects and disabled components are included; unassigned/invalid-reference components have a separate group in their own scene. Prefab/preview scenes are excluded.
 - Components on the same object using the same Reference share one row. Components using different References appear in their respective groups, regardless of Transform parenting.
-- Component-type filters use union semantics; search matches names, hierarchy paths and Point IDs. Filtering does not clear capture selection. Select/deselect visible Markers affects only visible controls in the active Reference, retaining hidden selections.
+- Component-type filters use union semantics; search matches names, hierarchy paths and Point IDs. Filtering does not clear capture selection. Select/deselect visible Markers affects only active, enabled, scene-visible Markers matching the filters in the active Reference. Hidden selections still participate until unchecked.
 - Click an object name to inspect/edit its scene components in the object-details tab. Locate selects the object; preview frames it in Scene view without moving it. Anchor, Orientation and Reporter are not calibration inputs. Other tabs contain the configuration draft and calculation reports.
 - Read scene reads all normal loaded scenes and resets filters; refresh preserves filters. Both preserve a valid current working copy and do not save/apply automatically.
-- Select a target Profile and the Markers to capture. Merge by Point Id is the default: unselected points and existing mode, heading, scale and acceptance settings are preserved. Full replacement lists removed IDs and requires confirmation. Renaming an ID adds a new point; it does not silently delete the old one.
+- Each row shows both synchronization status and pending changes. Expand **Changed fields** to compare saved and scene values. Click the object name to edit scene components. **Bind existing Profile only** switches the assigned asset without saving draft changes or applying calibration.
+- **Profile → scene**. Use **Create Marker…** for missing points or **Restore from Profile…** on a matching row. **Restore all from Profile…** processes the entire target asset, including hidden and filtered points, independently of capture checkboxes. Review the create/overwrite list. Positions, roles, weights and coordinates are restored in one Undo group. Extra objects stay intact. New Markers are children of Root, or scene roots in world mode. Resolve pending replacements and removals first. A conflicting ID or unsafe shared transform stops the batch before writes.
+- **Bound** identifies the asset used on enable. **Active** identifies the last applied source. Applying unsaved inputs shows Draft. Switching assets alone keeps the previous solution. Runtime `AssignedProfile` and `ActiveProfile` expose the two references. Direct requests and drafts have no source asset. A failed initialization preserves the last solution and source.
+- **Accuracy**. Check points are independent of the fit. Review their 3D RMS and maximum errors after calculation. Without Check points the warning is advisory. One anchor cannot independently verify scale or heading.
+- Select a target Profile and the Markers to capture. In SingleAnchor, selecting one new Fit replaces the previous anchor and preserves Check points. Deselect it to withdraw the change. Other points merge by ID. Keeping only selected Markers drops all unselected points. Review and confirm replacements and removals before overwriting.
+- Manage each Reference and Profile explicitly in the Inspector or in code. Call `reference.TryInitializeFromProfile(profile, out var report, out var error)`. Verify the local origin, axes and units. Point IDs match control points within a Reference.
 - Mode presets explicitly select SingleAnchor, Upright or Spatial without resetting other parameters. Inspect/edit the temporary serialized working copy. Use the Profile object fields to inspect or locate the original asset; the workbench does not duplicate its Inspector. External asset edits require reloading the working copy before saving it.
-- **Calculate candidate** calculates without asset/transform writes. **Save to Profile** saves a validated configuration without applying it. **Apply candidate (preview only)** applies without saving. **Save and apply** does both. **Save as new Profile…** never overwrites an existing asset; binding the new asset to Reference is an explicit option.
+- **Calculate candidate** calculates without asset/transform writes. **Save to Profile** saves a validated configuration without applying it. **Apply to scene** applies without saving. **Save and apply** does both. **Save as new Profile…** never overwrites an existing asset; binding the new asset to Reference is an explicit option.
 - Input/selection/mode changes invalidate candidates. Concurrent target-asset edits block stale saves. Saving rebases the working copy, preserves the existing asset GUID and supports Undo. Undo/reload does not restore the in-memory calibration; calculate/apply again.
 
 Closing a modified working draft (parameters or point operations) prompts Save/Discard/Cancel. Draft inputs survive assembly reload, but candidates do not. Unsaved external Profile edits still block overwriting after recovery.
@@ -88,7 +93,7 @@ Capture converts positions to Reference.Root-local coordinates; Markers need not
 The Reference group also lists points present only in its configuration, with the status **Configuration only: no scene Marker found** (configuration only: no scene Marker found). Matching uses the same Reference and Point ID across all currently loaded normal scenes, including inactive objects. An absent Marker does not prove deletion: the point may have been entered numerically or its scene may be unloaded. Such rows provide read-only configuration values, not scene locate/preview actions or capture checkboxes. They follow the Marker filter and Point ID search. Activate the Reference with **Edit calibration** before changing its points.
 
 - **Remove from configuration** (remove from configuration), shown in red, stages a removal. The row becomes **Pending removal** and offers **Undo removal**. No GameObject is deleted, and the Profile remains unchanged until saving.
-- After renaming a Marker from A to B, use **Replace existing configuration point…** on B and explicitly choose A. This stages **A → B** as one replacement, automatically includes B in capture, and preserves all other configuration points. It does not temporarily retain two Fit points in the candidate. No position-based or SingleAnchor-specific automatic rename inference is performed.
+- After renaming a Marker from A to B, use **Replace existing configuration point…** on B and explicitly choose A. This stages **A → B** as one replacement, automatically includes B in capture, and preserves all other configuration points. It does not temporarily retain two Fit points in the candidate. For a SingleAnchor Fit change, simply select the new Fit.
 - **Undo replacement** restores the previous capture selection. The destination stays selected while a replacement is pending; undo the replacement before deselecting it. If a destination is renamed again, destroyed or assigned another Reference, or the old ID reappears in the scene, the replacement becomes invalid rather than silently changing its meaning. Undo it and choose again.
 - The change summary and save confirmation distinguish additions, updates, replacements and removals. Explicit replacements/removals can be combined with full-set replacement. The final candidate must still satisfy the selected mode's Fit requirements; removing the only Fit point cannot be saved.
 - Parameter edits and pending point operations participate in close protection, context-switch confirmation and assembly-reload recovery. Discard clears the working operations, not edits to scene Markers. External Profile edits still block stale saves. Saving does not apply calibration unless **Save and apply** was chosen.
@@ -119,12 +124,12 @@ A Profile records facts such as “this local model position corresponds to this
 
 **Editing a Profile does not change an already active calibration.** Calculate and Apply again. Failed calculation or application preserves the previous usable calibration, so partially edited inputs do not move existing POIs.
 
-### 2.2 Edit-mode Apply is a one-shot preview
+### 2.2 Apply to scene updates bindings once
 
 | Action | Solves calibration? | Effect on objects |
 | --- | --- | --- |
 | Calculate Candidate | Yes, from the current Profile | None; creates a candidate and report |
-| Apply Candidate | No; commits the prepared candidate | Updates enabled Anchors, then Orientations, then samples Reporters |
+| Apply to scene | No; commits the prepared candidate | Updates enabled Anchors, then Orientations, then samples Reporters |
 | Anchor: Apply Position Now | No; uses active calibration and current Anchor input | Updates this object's position |
 | Orientation: Apply Orientation Now | No; uses active calibration and current Orientation input | Updates this object's rotation |
 | Reporter: Sample Coordinates Now | No | Reads coordinates without moving anything |
@@ -132,9 +137,9 @@ A Profile records facts such as “this local model position corresponds to this
 
 Edit mode does not continuously rewrite transforms. After editing Anchor coordinates or an Orientation target, use the component's apply button again. After editing Profile, Calculate and Apply again.
 
-Moving the same Root does not require recalibration, but Edit-mode bindings do not follow continuously. Calculate/Apply a new candidate for a grouped preview, or apply positions and then orientations individually. Dragging a POI to see whether it snaps back is not a reliable initialization check.
+Moving the same Root does not require recalibration, but Edit-mode bindings do not follow continuously. Calculate/Apply a new candidate to update all enabled bindings, or apply positions and then orientations individually. Dragging a POI to see whether it snaps back is not a reliable initialization check.
 
-Editor application records Transform Undo and marks affected scenes dirty, without saving them. Undo restores transforms, not the in-memory calibration. After undoing a preview, Clear or Calculate/Apply again to make the intended state explicit.
+Editor application records Transform Undo and marks affected scenes dirty, without saving them. Undo restores transforms, not the in-memory calibration. After undoing scene changes, Clear or Calculate/Apply again to make the intended state explicit.
 
 ### 2.3 Read calibration status and reports
 
@@ -153,7 +158,7 @@ The candidate belongs to the current Inspector instance and may be lost when sel
 
 In code, inspect `IsInitialized` and `CurrentReport`. Use `TryCaptureSnapshot` to check that the current Root is also valid. `IsInitialized` does not imply that later Profile edits have been applied.
 
-Profile assets and serialized scene inputs can be saved. Candidates and active solutions exist only in memory; initialize again after script reload or reopening a scene. Runtime initialization must follow the application's loading flow, not depend on an Editor preview.
+Profile assets and serialized scene inputs can be saved. Candidates and active solutions exist only in memory; initialize again after script reload or reopening a scene. Runtime initialization must follow the application's loading flow, not depend on an Editor session.
 
 Hover report labels, values, residual rows or diagnostics for tooltips:
 
@@ -187,7 +192,7 @@ By default, Reference synchronizes in LateUpdate: all positions, then all orient
 
 - **Profile changes:** initialize again, or prepare and apply a new candidate.
 - **Same Root moves/rotates/scales uniformly:** the next synchronization uses its new transform without refitting.
-- **Different Root or Local Frame Id:** Clear first, then change and initialize.
+- **Different Root:** Clear first, then change and initialize.
 - **Anchor/Orientation input changes:** use `SetPlacement`, `SetRequest` or related configuration APIs. They mark pending updates; call `TryApply` for immediate writes.
 - **Disabled bindings:** stop automatic writes. Explicit `TryApply` is still a deliberate one-shot operation.
 
@@ -213,7 +218,6 @@ Most application code can use Reference directly without manually managing Snaps
 | Field | Meaning, applicability and default |
 | --- | --- |
 | Schema Version | Format version, currently 1; read-only in the Inspector |
-| Local Frame Id | Model-local coordinate identity; preferably nonempty and equal to Reference. A nonempty mismatched Profile ID rejects initialization |
 | Mode | SingleAnchor / Upright / Spatial; default Upright |
 | Points | Control points; empty by default. Too few Fit points rejects the solve |
 | Local Up | Real-world Up expressed in Root-local space; default (0,1,0). SingleAnchor/Upright only |
@@ -300,7 +304,6 @@ Attach it to a manager object. That object's own transform does not define the c
 | Field | Meaning |
 | --- | --- |
 | Root | Reference Transform; empty means world space. A destroyed assigned Root reports an error rather than falling back. Read-only after initialization until Clear |
-| Local Frame Id | Model-local identity; read-only after initialization until Clear |
 | Profile | Input for Inspector calculation and enable-time initialization. Editing it invalidates the current Inspector candidate |
 | Initialize On Enable | Default false; attempts initialization from Profile on each enable. Leave off for asynchronous loading |
 | Synchronize Automatically | Default true; LateUpdate synchronizes positions → orientations → coordinate reporting. Otherwise call SynchronizeBindings |
@@ -398,8 +401,8 @@ The runtime namespace is `SceneGeography`. Latitude/longitude use degrees; heigh
 
 | Task | API |
 | --- | --- |
-| Select local-space identity | TrySetRoot, TrySetLocalFrameId; Clear first if initialized |
-| Initialize or recalibrate in one step | Profile.TryBuildRequest → Reference.TryInitialize |
+| Select the model Root | TrySetRoot; Clear first if initialized |
+| Initialize or recalibrate in one step | Reference.TryInitializeFromProfile |
 | Review before committing | TryPrepareCalibration → inspect candidate.Report → TryApplyCalibration |
 | Consistent batch conversions | TryCaptureSnapshot; reuse the snapshot for positions, rotations and unit conversions |
 | Coordinate-to-position conversion | TryGeoToWorld, TryWgs84ToWorld, TryGeoToLocal, TryWgs84ToLocal |
@@ -417,7 +420,7 @@ Reference and component operations belong on Unity's main thread. Captured Snaps
 
 ### 6.2 Initialize, place POIs, get a visit pose and read coordinates
 
-The following is a complete example class. Supply valid Reference, Transform and coordinate values, with matching Reference/Profile Local Frame Ids.
+The following is a complete example class. Supply valid Reference, Transform and coordinate values.
 
 ```csharp
 using UnityEngine;
@@ -440,12 +443,7 @@ namespace SceneGeography.DocumentationExamples
                 return false;
             }
 
-            if (!profile.TryBuildRequest(out var request, out error))
-            {
-                return false;
-            }
-
-            return reference.TryInitialize(request, out report, out error);
+            return reference.TryInitializeFromProfile(profile, out report, out error);
         }
 
         public static bool PlacePoi(GeoReference reference, GeoCoordinate coordinate, Transform target, out GeoError error)
@@ -669,9 +667,9 @@ Put Editor code in an Editor-only assembly referencing `SceneGeography.Editor` a
 
 - Validate a Profile without applying: `TryBuildRequest`, then `GeoCalibrationEngine.TrySolve`.
 - Calculate and apply separately: `Reference.TryPrepareCalibration`, inspect the report, then `GeoCalibrationEditorUtility.TryApplyCalibration`.
-- Apply a preview in one step: `GeoCalibrationEditorUtility.TryInitializeFromProfile`.
+- Apply to the scene in one step: `GeoCalibrationEditorUtility.TryInitializeFromProfile`.
 
-These tools record binding-transform Undo, preview enabled positions/orientations/Reporters in that order, and mark affected scenes dirty. They do not save scenes or modify Profile assets.
+These tools record binding-transform Undo, update enabled positions/orientations/Reporters in that order, and mark affected scenes dirty. They do not save scenes or modify Profile assets.
 
 ```csharp
 using System.Collections.Generic;
@@ -684,7 +682,7 @@ namespace SceneGeography.DocumentationExamples
 {
     public static class GeoEditorExamples
     {
-        public static bool Preview(
+        public static bool ApplyToScene(
             GeoReference reference,
             GeoCalibrationProfile profile,
             out GeoCalibrationReport report,
@@ -726,7 +724,6 @@ namespace SceneGeography.DocumentationExamples
             }
 
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
-            profile.localFrameId = reference.LocalFrameId;
             profile.mode = mode;
             profile.points = points.ToArray();
             // Capture numbers only; configure Up, direction, scale and limits, then solve and review.
@@ -852,14 +849,13 @@ The four C# examples above also live in [Tests/EditMode/Documentation](Tests/Edi
 | Symptom/error | Check first |
 | --- | --- |
 | CoordinateTypeUnspecified / HeightReferenceUnspecified | Specify horizontal type and height reference; default external coordinates are invalid |
-| LocalFrameIdMismatch | Profile and Reference identify different local coordinate spaces |
 | MissingHeightModel | Orthometric needs an unavailable height model; a model ID alone cannot fix it |
 | UnsupportedCoordinateRegion | GCJ/BD input or output is outside the supported rectangle |
 | DegenerateBaseline / NearCollinearPoints | Duplicate points, a short horizontal baseline or near-collinear Spatial controls |
 | InvalidRootTransform / InvalidTargetParentTransform | Nonuniform scale, reflection, shear or zero scale anywhere in the relevant ancestor chain |
 | RootDestroyed | Clear, then explicitly choose a new Root or world mode |
 | ResidualLimitExceeded | Coordinate source, height convention, model positions, Up or thresholds; inspect per-point residuals |
-| StaleCalibrationCandidate | Recalculate an outdated candidate, version or space identity |
+| StaleCalibrationCandidate | Recalculate after a Reference, version or Root change |
 | MissingLookTarget / DegenerateLookDirection | Missing/destroyed target, coincident positions or direction nearly parallel to Up |
 | OutOfConfiguredRange | Final 3D ENU position exceeds the range, including offsets |
 | POIs snap back / camera jumps back after teleport | Competing transform owners; remove continuous Anchor from the player and synchronize controller state on teleport |

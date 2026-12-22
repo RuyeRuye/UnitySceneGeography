@@ -20,7 +20,6 @@ namespace SceneGeography.Tests
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
             GeoTestData.FillProfile(profile, GeoCalibrationMode.Upright);
             reference.TrySetRoot(root.transform, out _);
-            reference.TrySetLocalFrameId(GeoTestData.FrameId, out _);
         }
 
         [TearDown]
@@ -30,6 +29,26 @@ namespace SceneGeography.Tests
             Object.DestroyImmediate(host);
             Object.DestroyImmediate(root);
             Object.DestroyImmediate(profile);
+        }
+
+        [Test]
+        public void ProfileInitializationPreservesBindingAndPreviousSolutionOnFailure()
+        {
+            Assert.That(reference.TryInitializeFromProfile(profile, out var report, out var error), Is.True, error.ToString());
+            Assert.That(reference.ActiveProfile, Is.SameAs(profile));
+            Assert.That(reference.AssignedProfile, Is.Null);
+            long version = reference.CalibrationVersion;
+            Assert.That(reference.TryInitializeFromProfile(null, out var failed, out error), Is.False);
+            Assert.That(failed, Is.Null);
+            Assert.That(error.Code, Is.EqualTo(GeoErrorCode.InvalidConfiguration));
+            Assert.That(reference.CurrentReport, Is.SameAs(report));
+            Assert.That(reference.CalibrationVersion, Is.EqualTo(version));
+            Assert.That(reference.ActiveProfile, Is.SameAs(profile));
+            Initialize();
+            Assert.That(reference.ActiveProfile, Is.Null);
+            Assert.That(reference.TryInitializeFromProfile(profile, out _, out _), Is.True);
+            reference.Clear();
+            Assert.That(reference.ActiveProfile, Is.Null);
         }
 
         void Initialize()

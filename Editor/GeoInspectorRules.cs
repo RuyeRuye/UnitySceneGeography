@@ -9,7 +9,7 @@ namespace SceneGeography.Editor
         {
             if (target is GeoReference reference)
             {
-                return !reference.IsInitialized || (field != "root" && field != "localFrameId");
+                return !reference.IsInitialized || field != "root";
             }
 
             if (target is GeoCalibrationProfile profile)

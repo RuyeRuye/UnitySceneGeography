@@ -18,12 +18,7 @@ namespace SceneGeography.DocumentationExamples
                 return false;
             }
 
-            if (!profile.TryBuildRequest(out var request, out error))
-            {
-                return false;
-            }
-
-            return reference.TryInitialize(request, out report, out error);
+            return reference.TryInitializeFromProfile(profile, out report, out error);
         }
 
         public static bool PlacePoi(GeoReference reference, GeoCoordinate coordinate, Transform target, out GeoError error)

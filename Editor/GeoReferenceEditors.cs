@@ -41,7 +41,7 @@ namespace SceneGeography.Editor
 
             EditorGUILayout.Space();
             var profile = serializedObject.FindProperty("profile").objectReferenceValue as GeoCalibrationProfile;
-            if (candidate != null && (profile == null || candidateProfileJson != JsonUtility.ToJson(profile)))
+            if (candidate != null && (profile == null || candidate.Source != profile || candidateProfileJson != JsonUtility.ToJson(profile)))
             {
                 candidate = null;
                 report = null;
@@ -56,7 +56,7 @@ namespace SceneGeography.Editor
             {
                 EditorGUILayout.HelpBox(
                     GeoEditorLocalization.Tr("Calculate checks the Profile without moving objects. Apply activates the result and updates enabled bindings once. ") +
-                    GeoEditorLocalization.Tr("Edit-mode preview does not follow later edits automatically. Calibration must be initialized again after a script reload or when entering Play mode."),
+                    GeoEditorLocalization.Tr("Edit-mode application does not follow later edits automatically. Calibration must be initialized again after a script reload or when entering Play mode."),
                     MessageType.Info);
             }
 
@@ -80,6 +80,8 @@ namespace SceneGeography.Editor
                 {
                     error = null;
                     candidateProfileJson = JsonUtility.ToJson(profile);
+                    candidate.Source = profile;
+                    candidate.SourceJson = candidateProfileJson;
                 }
 
                 SceneView.RepaintAll();
@@ -87,7 +89,7 @@ namespace SceneGeography.Editor
 
             using (new EditorGUI.DisabledScope(candidate == null))
             {
-                if (GUILayout.Button(GeoEditorLocalization.Tr("Apply Candidate")))
+                if (GUILayout.Button(GeoEditorLocalization.Tr("Apply to scene")))
                 {
                     if (!GeoCalibrationEditorUtility.TryApplyCalibration(reference, candidate, out var failure))
                     {
@@ -96,7 +98,6 @@ namespace SceneGeography.Editor
                     else
                     {
                         error = null;
-                        GeoCalibrationApplicationState.Record(reference, candidateProfileJson);
                         candidate = null;
                         report = null;
                     }
@@ -136,6 +137,8 @@ namespace SceneGeography.Editor
             EditorGUILayout.Space();
             EditorGUILayout.LabelField(GeoEditorLocalization.Content(title, GeoEditorLocalization.Tr("A candidate report is not an applied result. See Active calibration report for the mapping in use. All errors are measured in real meters.")), EditorStyles.boldLabel);
             GeoReportGUI.DrawRow(GeoReportGUI.Success, value.Success.ToString());
+            if (value.Success && value.CheckCount == 0)
+                EditorGUILayout.HelpBox(GeoCalibrationApplicationState.NoCheckWarning(value.Mode), MessageType.Warning);
             GeoReportGUI.DrawRow(GeoReportGUI.ControlCounts, value.FitCount + " / " + value.CheckCount);
             if (value.LocalUnitsPerMeter.HasValue)
             {

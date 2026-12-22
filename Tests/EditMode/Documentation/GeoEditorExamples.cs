@@ -8,7 +8,7 @@ namespace SceneGeography.DocumentationExamples
 {
     public static class GeoEditorExamples
     {
-        public static bool Preview(
+        public static bool ApplyToScene(
             GeoReference reference,
             GeoCalibrationProfile profile,
             out GeoCalibrationReport report,
@@ -50,7 +50,6 @@ namespace SceneGeography.DocumentationExamples
             }
 
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
-            profile.localFrameId = reference.LocalFrameId;
             profile.mode = mode;
             profile.points = points.ToArray();
             // Capture numbers only; configure Up, direction, scale and limits, then solve and review.

@@ -12,10 +12,6 @@ namespace SceneGeography
         [Tooltip("Configuration schema version. Only version 1 is supported; do not edit manually.")]
         public int schemaVersion = 1;
 
-        /// <summary>模型局部坐标约定标识，建议必填且与 GeoReference 一致。</summary>
-        [Tooltip("Model-local coordinate convention ID. Set it explicitly and match the Reference.")]
-        public string localFrameId;
-
         /// <summary>SingleAnchor：单点方向与固定比例；Upright：已知 Up；Spatial：完整三维相似变换。</summary>
         [Tooltip("SingleAnchor: known direction and fixed scale; Upright: known Up; Spatial: full 3D similarity transform.")]
         public GeoCalibrationMode mode = GeoCalibrationMode.Upright;
@@ -78,7 +74,7 @@ namespace SceneGeography
                     list.Add(point);
                 }
 
-                var o = options.Build(localFrameId);
+                var o = options.Build();
                 var scale = estimateScale ? GeoScalePolicy.Estimate : GeoScalePolicy.Fixed(localUnitsPerMeter);
                 switch (mode)
                 {

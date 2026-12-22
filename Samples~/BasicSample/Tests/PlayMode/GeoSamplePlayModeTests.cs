@@ -18,7 +18,6 @@ namespace SceneGeography.Samples.Tests
             root = new GameObject("Sample root");
             reference = host.AddComponent<GeoReference>();
             reference.TrySetRoot(root.transform, out _);
-            reference.TrySetLocalFrameId(GeoDemoData.FrameId, out _);
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
         }
 

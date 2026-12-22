@@ -38,13 +38,13 @@ GeoReference 用于把经纬度和高度转换为 Unity 场景位置，也可以
 
 1. **确定模型根节点。** 建议把模型放在稳定的 GeographicRoot 下。这个 Transform 将作为地理系统的 Root；它不需要挂地理组件。
 2. **检查缩放。** Root 及其父级的组合变换必须只有平移、旋转和正的统一缩放，不能有非均匀缩放、镜像或剪切。POI 的父级也有相同要求。
-3. **创建管理对象。** 在空对象上挂 GeoReference，指定 Root。Root 留空表示直接使用世界空间。填写 Local Frame Id，例如 block-a-model-v1，用来区分不同模型的局部坐标约定。
-4. **创建标定配置。** 在 Project 中选择 **Create > Scene Geography > Calibration Profile**，填写与 Reference 相同的 Local Frame Id，并选择标定模式。
+3. **创建管理对象。** 在空对象上挂 GeoReference，指定 Root。Root 留空表示直接使用世界空间。
+4. **创建标定配置。** 在 Project 中选择 **Create > Scene Geography > Calibration Profile**，选择标定模式。
 5. **准备对应点。** 为每个点填写模型局部位置、现实经纬高、水平坐标类型和高度参考。通常建议使用分散的三个 Fit 点，再留一至两个独立 Check 点。
 6. **计算并检查。** 将 Profile 赋给 Reference，点击 **Calculate Candidate (no object writes)**，检查比例、残差和警告。
 7. **添加 POI。** 在 POI 对象上挂 GeoAnchor，指定 Reference、地理坐标和偏移。需要朝向时，再挂 GeoOrientation。
-8. **应用预览。** 在 Reference 上点击 **Apply Candidate**，已启用的绑定组件会更新一次。检查 POI 是否出现在预期位置。
-9. **配置运行时初始化。** 静态场景可开启 Reference 的 Initialize On Enable；异步加载模型时，在 Root、模型和配置就绪后手动调用 TryInitialize。
+8. **应用到场景。** 在 Reference 上点击 **Apply to scene**，已启用的绑定组件会更新一次。检查 POI 是否出现在预期位置。
+9. **配置运行时初始化。** 静态场景可开启 Reference 的 Initialize On Enable；异步加载模型时，在 Root、模型和配置就绪后手动调用 TryInitializeFromProfile。
 10. **接入玩家。** 玩家继续由自己的移动器控制。需要显示经纬度时添加 GeoPositionReporter；不要给可自由移动的玩家挂持续定位用的 Anchor。
 
 建议让多个 POI 锚点在 Root 下保持平级，把标记模型、文字等视觉对象放到各锚点的子节点。避免让一个地理锚点成为另一个地理锚点的父级，以免出现额外的更新顺序依赖。
@@ -70,12 +70,17 @@ Fit 点用于求解。Check 点不参与求解，只用来检查其他位置的�
 - 顶部集中提供读取/刷新场景、计算候选、保存、应用等操作；中间左右分栏，底部一行状态提示（悬停可看完整状态）。顶部不再放 Reference 对象选择框，也不再提供重复的配置资产定位按钮。
 - 左侧按“场景 → Reference → 相关对象”分层，用色块和文字标签区分 Marker、Anchor、Orientation、Reporter。每个 Reference 显示只读场景引用、关联 Profile、资产路径及组件数量；点击“编辑标定”切换工作配置。包含未启用对象和禁用组件；未绑定/无效 Reference 的对象按所属场景单独列出，Prefab/预览场景不参与。
 - 同一对象、同一 Reference 的多个组件合为一条；同一对象的组件若引用不同 Reference，则分别归组。归属按组件引用判断，不依赖 Transform 父子层级。
-- 支持组件类型多选筛选（并集）及对象名称、层级路径、Point ID 搜索。筛选只改变显示，不清空已勾选 Marker；“勾选/取消可见 Marker”只作用于当前 Reference 的可见点，并保留被筛选隐藏的勾选。
+- 支持组件类型多选筛选（并集）及对象名称、层级路径、Point ID 搜索。筛选只改变显示，不清空已勾选 Marker；“勾选/取消可见 Marker”只处理当前 Reference 下符合筛选、在场景中可见且已启用的点。已勾选的隐藏点仍会参与采集，可逐行取消。
 - 点击对象名称在右侧“对象详情”查看/编辑场景组件；“定位”选择对象，“预览”在 Scene 视图框选，不移动物体。Anchor、Orientation、Reporter 只用于浏览和编辑，不作为控制点采集。右侧另有“标定配置”“计算报告”分页。
 - “读取当前场景”读取所有已加载普通场景并重置筛选；“刷新场景”保留筛选。两者都保留当前有效工作草稿，不自动保存或应用。
-- 选择目标 Profile 和待采集 Marker。默认按 Point Id 合并，保留未选点及原有模式、航向、比例、验收设置；完整替换会列出待删除 ID，并要求确认。改 ID 视为新增，不会悄悄删除旧点。
+- 同一行显示同步状态与保存后的变化。展开“差异字段”查看配置值 → 场景值，点击对象名修改场景组件。切换绑定资产可点“仅绑定现有 Profile”，不保存草稿，也不改变当前标定。
+- **配置 → 场景**。仅配置存在的点可点击“创建 Marker…”，已有点可点击“从配置恢复…”。“从配置恢复全部…”处理目标资产的全部点，包括隐藏和被筛选的点，不受采集勾选影响。确认新建和覆盖清单后，恢复位置、用途、权重和地理坐标，可一次撤销。额外场景物体保留。新点放在 Root 下，世界模式下直接放在 Reference 所在场景的根层级。请先处理待移除、替换等操作。ID 冲突或变换无法安全更新时整批停止。
+- **当前绑定和当前生效**。绑定决定启用时读取哪个配置。生效来源对应上一次成功应用的输入，应用未保存的改动时显示草稿。仅切换绑定会保留旧解。运行时可读取 `AssignedProfile` 和 `ActiveProfile`。直接提交请求或使用草稿时没有来源资产，初始化失败保留原解和来源。
+- **精度提示**。计算后查看独立 Check 点的三维均方根误差和最大误差。没有 Check 点时会提示，仍可按原有验收规则应用。单锚点本身无法独立验证比例和航向。
+- 选择目标 Profile 和待采集 Marker。单锚点模式只勾选一个新 Fit 即可替换原锚点，Check 保留。取消勾选可撤回自动替换。其他点按 ID 合并。仅保留勾选点会移除所有未选点。覆盖保存前会列出替换和移除明细，确认后才写入。
+- 多实例由 Inspector 或业务代码显式关联。运行时调用 `reference.TryInitializeFromProfile(profile, out var report, out var error)`。请自行确认模型原点、轴向和单位一致。PointId 只关联该 Reference 下的控制点。
 - 显式选择 SingleAnchor、Upright、Spatial 模式预设，不重置其他参数。下方序列化参数是临时工作草稿；通过 Profile 对象字段查看和定位原资产，不在工作台重复嵌入资产 Inspector。在外部修改资产后，须重新加载草稿才能保存，避免覆盖外部修改。
-- **计算候选**不写资产、不移动物体；**保存到 Profile**只保存通过校验的配置；**应用候选（仅预览）**只应用；**保存并应用**执行两步；**另存为新 Profile…**不覆盖已有资产，是否绑定到 Reference 显式选择。
+- **计算候选**不写资产、不移动物体；**保存到 Profile**只保存通过校验的配置；**应用到场景**更新绑定物体，不写配置资产；**保存并应用**执行两步；**另存为新 Profile…**不覆盖已有资产，是否绑定到 Reference 显式选择。
 - 输入、选点或模式变化会使候选失效。保存保留资产 GUID 并支持 Undo，完成后重建工作副本基线；撤销或脚本重载不能恢复内存标定解，需要重新计算并应用。
 
 关闭修改过的工作草稿（参数或控制点操作）时，会提示保存、放弃或取消。参数输入和点操作可在程序集重载后恢复，候选结果不恢复；恢复后仍检查外部 Profile 是否改变，避免覆盖外部编辑。
@@ -89,7 +94,7 @@ Fit 点用于求解。Check 点不参与求解，只用来检查其他位置的�
 Reference 分组也会展示仅存在于配置中的控制点，状态为 **仅配置：未找到场景 Marker**。匹配范围是当前已加载的普通场景，按相同 Reference 和 Point ID 查找，包含未启用对象。未找到不代表已删除：控制点可以纯数值填写，对应场景也可能尚未加载。占位行可查看配置值，不提供场景定位、预览或采集勾选框；受 Marker 类型筛选与 Point ID 搜索控制。先点击对应 Reference 的 **编辑标定**，再维护其配置点。
 
 - 红色 **从配置移除** 仅暂存草稿操作。状态变为 **待移除**，可 **撤销移除**；不删除任何 GameObject，保存前不修改 Profile。
-- Marker 从 A 改名为 B 后，在 B 行点击 **替换已有配置点…**，明确选择旧点 A，暂存一次 **A → B** 替换。B 自动纳入采集，其他配置点保留，候选不会同时留下两个 Fit 点。不按位置或单点模式自动推断改名。
+- Marker 从 A 改名为 B 后，在 B 行点击 **替换已有配置点…**，明确选择旧点 A，暂存一次 **A → B** 替换。B 自动纳入采集，其他配置点保留，候选不会同时留下两个 Fit 点。单锚点模式下，若只需切换 Fit，直接勾选新点即可。
 - **撤销替换** 恢复操作前的采集勾选状态。替换期间目标保持勾选，须先撤销替换再取消勾选。若目标再次改名、销毁、换 Reference，或旧 ID 在场景中重新出现，则替换失效，不悄悄改变操作含义；撤销后重新选择。
 - 变更汇总和保存确认分别列出新增、更新、替换与移除。显式移除／替换可与完整替换集合组合使用；最终候选仍须满足所选模式的 Fit 条件，移除唯一 Fit 点后不能保存。
 - 参数修改和待处理点操作均纳入关闭保护、切换上下文确认与程序集重载恢复。放弃草稿清除操作，不撤销场景 Marker 的编辑。外部 Profile 修改仍阻止旧草稿覆盖；除非选择 **保存并应用**，保存不会应用标定。
@@ -120,14 +125,14 @@ Apply 才把这个结果交给 GeoReference 使用。此后，通过 Reference �
 
 因此，**修改 Profile 不会立即改变已经应用的坐标系**。需要重新 Calculate，再 Apply。计算或应用失败时，原先可用的标定仍然保留。这样在输入尚未调整完时，不会让已定位的 POI 随之跳动。
 
-### 2.2 编辑模式下，Apply 是一次预览，不是持续跟随
+### 2.2 编辑模式下，应用到场景只更新一次绑定
 
 未进入 Play 时，也可以使用 Reference 的 Calculate / Apply 按钮：
 
 | 操作 | 是否重新求解 | 是否更新物体 |
 | --- | --- | --- |
 | Calculate Candidate | 是，读取当前 Profile | 否，只生成候选和报告 |
-| Apply Candidate | 否，提交刚才算出的候选 | 是，更新已启用的 Anchor、Orientation，并采样 Reporter |
+| Apply to scene | 否，提交刚才算出的候选 | 是，更新已启用的 Anchor、Orientation，并采样 Reporter |
 | Anchor：Apply Position Now | 否，使用已生效坐标系和 Anchor 当前参数 | 只更新当前对象的位置 |
 | Orientation：Apply Orientation Now | 否，使用已生效坐标系和 Orientation 当前参数 | 只更新当前对象的旋转 |
 | Reporter：Sample Coordinates Now | 否 | 只读取坐标，不移动对象 |
@@ -135,9 +140,9 @@ Apply 才把这个结果交给 GeoReference 使用。此后，通过 Reference �
 
 编辑模式下不会每帧自动重写物体。Apply 后再修改 Anchor 坐标或 Orientation 目标，需要再次点击对应组件的立即应用按钮；若修改的是 Profile，则应重新 Calculate / Apply。
 
-移动同一个 Root 不需要重新标定，但编辑模式下的绑定不会持续刷新；可以重新应用候选来统一预览，或按位置、朝向的顺序手动应用相关组件。不要通过随意拖动一个 POI 后观察它是否回弹来判断标定是否生效。
+移动同一个 Root 不需要重新标定，但编辑模式下的绑定不会持续刷新；可以重新应用到场景来更新绑定，或按位置、朝向的顺序手动应用相关组件。不要通过随意拖动一个 POI 后观察它是否回弹来判断标定是否生效。
 
-编辑器应用支持物体姿态 Undo，并把相关场景标记为待保存；不会自动保存场景。Undo 只恢复 Transform，不恢复内存中的标定结果。撤销预览后，建议 Clear 或重新 Calculate / Apply。
+编辑器应用支持物体姿态 Undo，并把相关场景标记为待保存；不会自动保存场景。Undo 只恢复 Transform，不恢复内存中的标定结果。撤销场景修改后，建议 Clear 或重新 Calculate / Apply。
 
 ### 2.3 怎么判断当前是否算过、是否应用过
 
@@ -158,7 +163,7 @@ Reference Inspector 中的 **Calibration status** 分别显示：
 
 代码中可读取 IsInitialized 和 CurrentReport 判断是否已有生效标定；需要检查当前 Root 是否也可用时，调用 TryCaptureSnapshot，并处理返回的错误。IsInitialized 为 true 不代表后来修改的 Profile 已经应用。
 
-Profile 和场景中的序列化参数可以保存到磁盘；计算出的候选和生效标定只在内存中。脚本重载或重新打开场景后，需要重新初始化。运行时也应按自己的加载流程初始化，不要依赖编辑器预览残留的状态。
+Profile 和场景中的序列化参数可以保存到磁盘；计算出的候选和生效标定只在内存中。脚本重载或重新打开场景后，需要重新初始化。运行时也应按自己的加载流程初始化，不要依赖编辑器中生效的标定。
 
 #### 报告怎么看
 
@@ -196,7 +201,7 @@ Snapshot 用于让**一批计算使用同一份标定和 Root 变换**。它保�
 
 - Profile 改动：重新初始化，或先准备候选再应用。
 - 同一个 Root 平移、旋转、统一缩放：下次同步使用新变换，无需重新拟合。
-- 更换 Root 对象或 Local Frame Id：先 Clear，再更换并初始化。
+- 更换 Root 对象：先 Clear，再更换并初始化。
 - Anchor / Orientation 配置改动：优先调用 SetPlacement、SetRequest 等方法；它们标记待更新，不立即写 Transform。需要立刻生效时再 TryApply。
 - 禁用绑定组件：停止该组件的自动更新。手动调用 TryApply 仍是一次明确的写入请求。
 
@@ -222,7 +227,6 @@ GeoCalibrationProfile 是 Project 中的资产，不是挂在 GameObject 上的�
 | 字段 | 含义、适用条件与默认值 |
 | --- | --- |
 | Schema Version | 格式版本，当前 1，Inspector 只读 |
-| Local Frame Id | 模型局部坐标身份，建议必填并与 Reference 一致；Profile 非空标识不匹配时拒绝初始化 |
 | Mode | SingleAnchor / Upright / Spatial，默认 Upright |
 | Points | 控制点列表，默认空；模式所需 Fit 数量不满足时失败 |
 | Local Up | Root 局部空间的现实 Up，默认 (0,1,0)，SingleAnchor/Upright 使用；Spatial 置灰 |
@@ -310,7 +314,6 @@ Fit/Check 的误差单位都是现实米。所有 Limit 开关默认关闭，启
 | 字段 | 含义 |
 | --- | --- |
 | Root | 参考 Transform；留空使用世界模式；已配置 Root 被销毁会报错，不自动回退。初始化后只读，Clear 后可换 |
-| Local Frame Id | 模型坐标身份；初始化后只读，Clear 后可换 |
 | Profile | Inspector 候选计算和启用时初始化的输入资产；修改资产会使当前 Inspector 候选失效，需重算 |
 | Initialize On Enable | 默认 false；每次启用时尝试用 Profile 初始化，异步加载应关闭 |
 | Synchronize Automatically | 默认 true；LateUpdate 按位置→朝向→坐标读取同步。关闭后由业务调用 SynchronizeBindings |
@@ -408,8 +411,8 @@ Configure(reference, target) 直接测量目标轴；Configure(reference, target
 
 | 目标 | API |
 | --- | --- |
-| 选择空间身份 | TrySetRoot、TrySetLocalFrameId；已初始化先 Clear |
-| 一步初始化/重标定 | Profile.TryBuildRequest → Reference.TryInitialize |
+| 选择模型 Root | TrySetRoot；已初始化先 Clear |
+| 一步初始化/重标定 | Reference.TryInitializeFromProfile |
 | 先评审后提交 | TryPrepareCalibration → 检查 candidate.Report → TryApplyCalibration |
 | 同批一致性 | TryCaptureSnapshot；本批位置、朝向、单位换算使用同一 snapshot |
 | 原始坐标位置 | TryGeoToWorld、TryWgs84ToWorld、TryGeoToLocal、TryWgs84ToLocal |
@@ -427,7 +430,7 @@ Reference 和组件操作应在 Unity 主线程执行。Snapshot 捕获后不再
 
 ### 6.2 初始化、放置 POI、跳转与读取坐标
 
-下面是完整示例类。调用前应准备有效的 Reference、Transform 和地理坐标，并使 Reference 的 Local Frame Id 与 Profile 一致。
+下面是完整示例类。调用前应准备有效的 Reference、Transform 和地理坐标。
 
 ```csharp
 using UnityEngine;
@@ -450,12 +453,7 @@ namespace SceneGeography.DocumentationExamples
                 return false;
             }
 
-            if (!profile.TryBuildRequest(out var request, out error))
-            {
-                return false;
-            }
-
-            return reference.TryInitialize(request, out report, out error);
+            return reference.TryInitializeFromProfile(profile, out report, out error);
         }
 
         public static bool PlacePoi(GeoReference reference, GeoCoordinate coordinate, Transform target, out GeoError error)
@@ -679,7 +677,7 @@ namespace SceneGeography.DocumentationExamples
 
 - 只检查 Profile：TryBuildRequest 后调用 GeoCalibrationEngine.TrySolve。
 - 分步计算和应用：Reference.TryPrepareCalibration → 检查报告 → GeoCalibrationEditorUtility.TryApplyCalibration。
-- 一步应用预览：GeoCalibrationEditorUtility.TryInitializeFromProfile。
+- 一步应用到场景：GeoCalibrationEditorUtility.TryInitializeFromProfile。
 
 Editor 工具会记录绑定姿态 Undo，按位置、朝向、坐标采样的顺序更新已启用的绑定，并标记相关场景待保存。它不会自动保存场景，也不会改写 Profile。
 
@@ -694,7 +692,7 @@ namespace SceneGeography.DocumentationExamples
 {
     public static class GeoEditorExamples
     {
-        public static bool Preview(
+        public static bool ApplyToScene(
             GeoReference reference,
             GeoCalibrationProfile profile,
             out GeoCalibrationReport report,
@@ -736,7 +734,6 @@ namespace SceneGeography.DocumentationExamples
             }
 
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
-            profile.localFrameId = reference.LocalFrameId;
             profile.mode = mode;
             profile.points = points.ToArray();
             // Capture numbers only; configure Up, direction, scale and limits, then solve and review.
@@ -842,7 +839,7 @@ GCJ-02 偏移随位置变化，不是给所有坐标加同一个经纬度偏移�
 | --- | --- |
 | Runtime/Core | SceneGeography.Core：double 数学，不引用 UnityEngine |
 | Runtime/Unity | SceneGeography.Unity：场景映射和组件，只依赖 Core |
-| Editor | SceneGeography.Editor：配置与预览，只依赖正式运行时 |
+| Editor | SceneGeography.Editor：配置与场景应用，只依赖正式运行时 |
 | Tests/Shared | SceneGeography.Tests.Shared：包测试独立使用的合成数据 |
 | Tests/EditMode、Tests/PlayMode | 包测试，不依赖样例 |
 | Samples~/BasicSample | 可选演示及其独立 Editor、EditMode / PlayMode 测试 |
@@ -868,14 +865,13 @@ PlayMode 异步命令返回后，还需要读取最终 status。不要在手动 
 | 现象/错误 | 优先检查 |
 | --- | --- |
 | CoordinateTypeUnspecified / HeightReferenceUnspecified | 必须明确水平类型及高度参考，default 外部坐标无效 |
-| LocalFrameIdMismatch | Profile 和模型 Reference 的局部坐标身份不一致 |
 | MissingHeightModel | 使用了 Orthometric，当前没有模型；不能靠填 ID 解决 |
 | UnsupportedCoordinateRegion | GCJ/BD 输入或输出超出数值支持范围 |
 | DegenerateBaseline / NearCollinearPoints | 点重复、水平基线太短或 Spatial 近共线 |
 | InvalidRootTransform / InvalidTargetParentTransform | 检查整条父级链的非均匀、镜像、剪切与零缩放 |
 | RootDestroyed | 已绑定 Root 被销毁；Clear 后显式选择新 Root 或世界模式 |
 | ResidualLimitExceeded | 地理来源、高度约定、模型位置、Up 或精度阈值有问题；查看逐点残差 |
-| StaleCalibrationCandidate | 候选实例、版本或坐标身份已过期，重新计算 |
+| StaleCalibrationCandidate | 候选实例、版本或 Root已过期，重新计算 |
 | MissingLookTarget / DegenerateLookDirection | 目标缺失、销毁、位置重合或与 Up 几乎平行 |
 | OutOfConfiguredRange | 最终 ENU 三维位置超限，包括放置偏移 |
 | POI 总被拉回 / 相机跳转后回弹 | 多个脚本争夺姿态；玩家不要挂持续 Anchor，相机移动器需同步自身缓存 |

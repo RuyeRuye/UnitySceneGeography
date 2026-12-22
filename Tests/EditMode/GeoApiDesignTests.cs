@@ -69,7 +69,6 @@ namespace SceneGeography.Tests
             {
                 var reference = host.AddComponent<GeoReference>();
                 GeoTestData.FillProfile(profile, GeoCalibrationMode.Upright);
-                reference.TrySetLocalFrameId(profile.localFrameId, out _);
                 Assert.That(profile.TryBuildRequest(out var request, out _), Is.True);
                 Assert.That(reference.TryInitialize(request, out _, out _), Is.True);
                 var orientation = poi.AddComponent<GeoOrientation>();

@@ -37,7 +37,6 @@ namespace SceneGeography.Tests
             root = new GameObject("Workbench root");
             reference = host.AddComponent<GeoReference>();
             reference.TrySetRoot(root.transform, out _);
-            reference.TrySetLocalFrameId(GeoTestData.FrameId, out _);
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
             GeoTestData.FillProfile(profile, GeoCalibrationMode.SingleAnchor);
             profile.options.limitCheckMaximum = false;
@@ -83,7 +82,9 @@ namespace SceneGeography.Tests
             root.transform.localScale = Vector3.one * 2;
             Assert.That(GeoCalibrationWorkbenchData.MarkerStatus(marker, profile), Is.EqualTo("已同步"));
             marker.transform.localPosition += Vector3.right;
-            Assert.That(GeoCalibrationWorkbenchData.MarkerStatus(marker, profile), Does.StartWith("已修改"));
+            var status = GeoCalibrationWorkbenchData.GetMarkerStatus(marker, profile);
+            Assert.That(status.Message, Does.StartWith("已修改"));
+            Assert.That(status.Differences, Does.StartWith("X ").And.Contain("→").And.Not.Contain("纬度"));
         }
 
         [TestCase("coordinate")]
@@ -98,8 +99,65 @@ namespace SceneGeography.Tests
         }
 
         [Test]
-        public void RenameIsAnAdditionAndDoesNotDeleteOldPointDuringMerge()
+        public void SingleAnchorSelectionReplacesOnlyFitAfterConfirmation()
         {
+            var old = marker;
+            old.gameObject.SetActive(false);
+            var next = CreateMarker(profile.points[0]);
+            next.pointId = "B";
+            model.Selected.Clear();
+            model.Selected.Add(next);
+            Assert.That(model.Calculate(), Is.True, model.Error);
+            Assert.That(model.PointChangeDetails(), Is.EqualTo("替换：" + old.pointId + " → B"));
+            Assert.That(model.Save(false, false), Is.False);
+            Assert.That(profile.points[0].id, Is.EqualTo(old.pointId));
+            var checks = profile.points.Skip(1).Select(x => x.id).ToArray();
+            Assert.That(model.SaveAndApply(true, true), Is.True, model.Error);
+            Assert.That(profile.points.Single(x => x.role == GeoControlPointRole.Fit).id, Is.EqualTo("B"));
+            Assert.That(profile.points.Where(x => x.role == GeoControlPointRole.Check).Select(x => x.id), Is.EquivalentTo(checks));
+            Assert.That(old.gameObject.activeSelf, Is.False);
+        }
+
+        [Test]
+        public void VisibleCaptureExcludesHiddenInactiveAndDisabledMarkers()
+        {
+            Assert.That(GeoCalibrationWorkbenchData.IsVisibleMarker(marker), Is.True);
+            marker.enabled = false;
+            Assert.That(GeoCalibrationWorkbenchData.IsVisibleMarker(marker), Is.False);
+            marker.enabled = true;
+            root.SetActive(false);
+            Assert.That(GeoCalibrationWorkbenchData.IsVisibleMarker(marker), Is.False);
+            root.SetActive(true);
+            SceneVisibilityManager.instance.Hide(marker.gameObject, false);
+            try { Assert.That(GeoCalibrationWorkbenchData.IsVisibleMarker(marker), Is.False); }
+            finally { SceneVisibilityManager.instance.Show(marker.gameObject, false); }
+        }
+
+        [Test]
+        public void SaveAndApplyCanSwitchToAnotherProfileWithoutChangingRoot()
+        {
+            Assert.That(model.SaveAs(folder + "/Second.asset", false), Is.True, model.Error);
+            Assert.That(GeoCalibrationWorkbenchData.AssignedProfile(reference), Is.EqualTo(profile));
+            Assert.That(model.SaveAndApply(true, true), Is.True, model.Error);
+            Assert.That(GeoCalibrationWorkbenchData.AssignedProfile(reference), Is.EqualTo(model.Profile));
+            Assert.That(reference.Root, Is.EqualTo(root.transform));
+        }
+
+        [Test]
+        public void MultipleSelectedFitsRequireExplicitChoice()
+        {
+            var next = CreateMarker(profile.points[0]);
+            next.pointId = "B";
+            model.Selected.Add(next);
+            Assert.That(model.Build(), Is.False);
+            Assert.That(model.Error, Does.Contain("SingleAnchor"));
+            Assert.That(model.Removed, Is.Empty);
+        }
+
+        [Test]
+        public void MultiPointRenameIsAnAdditionAndDoesNotDeleteOldPointDuringMerge()
+        {
+            model.Draft.mode = GeoCalibrationMode.Upright;
             marker.pointId = "Renamed";
             Assert.That(model.Build(), Is.True, model.Error);
             Assert.That(model.Added, Is.EqualTo(1));
@@ -153,7 +211,93 @@ namespace SceneGeography.Tests
         }
 
         [Test]
-        public void CandidatePreviewDoesNotWriteAssetAndApplicationStatusSeparatesBothStates()
+        public void BindingAnotherProfileKeepsTheAppliedSource()
+        {
+            Assert.That(model.SaveAndApply(true, true), Is.True, model.Error);
+            Assert.That(reference.ActiveProfile, Is.EqualTo(profile));
+            Assert.That(model.SaveAs(folder + "/Other.asset", true), Is.True, model.Error);
+            Assert.That(reference.AssignedProfile, Is.EqualTo(model.Profile));
+            Assert.That(reference.ActiveProfile, Is.EqualTo(profile));
+            Assert.That(GeoCalibrationApplicationState.Describe(reference, model.Profile),
+                Does.Contain("当前绑定：Other").And.Contain("当前生效：Calibration"));
+            Assert.That(model.Apply(), Is.True, model.Error);
+            Assert.That(reference.ActiveProfile, Is.EqualTo(model.Profile));
+        }
+
+        [Test]
+        public void RestoreOneUsesRootCoordinatesAndKeepsExistingHierarchy()
+        {
+            root.transform.SetPositionAndRotation(new Vector3(25, 5, 100), Quaternion.Euler(0, 90, 0));
+            root.transform.localScale = Vector3.one * 2;
+            var parent = new GameObject("Subgroup").transform;
+            parent.SetParent(root.transform, false);
+            parent.localPosition = Vector3.right;
+            var expected = marker.transform.position;
+            marker.transform.SetParent(parent, true);
+            marker.transform.localPosition += Vector3.one;
+            marker.weight = 7;
+            marker.gameObject.SetActive(false);
+            var original = GeoCalibrationWorkbenchData.Json(profile);
+            Assert.That(model.RestoreMarkers(marker.pointId, _ => false), Is.False);
+            Assert.That(marker.weight, Is.EqualTo(7));
+            Assert.That(model.RestoreMarkers(marker.pointId, _ => true), Is.True, model.Error);
+            Assert.That(marker.transform.parent, Is.EqualTo(parent));
+            Assert.That(Vector3.Distance(marker.transform.position, expected), Is.LessThan(.001f));
+            Assert.That(marker.weight, Is.EqualTo(profile.points[0].weight));
+            Assert.That(marker.coordinate, Is.Not.SameAs(profile.points[0].coordinate));
+            Assert.That(marker.gameObject.activeSelf, Is.False);
+            Assert.That(GeoCalibrationWorkbenchData.Json(profile), Is.EqualTo(original));
+            Assert.That(root.GetComponentsInChildren<GeoControlPointMarker>(true).Length, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void BatchRestoreCreatesAndUpdatesInOneUndoWithoutDeletingExtraMarkers()
+        {
+            marker.weight = 5;
+            var extra = CreateMarker(profile.points[1]);
+            extra.pointId = "Keep";
+            Assert.That(model.Calculate(), Is.True, model.Error);
+            Assert.That(model.RestoreMarkers(null, list => list.Contains("新建") && list.Contains("覆盖")), Is.True, model.Error);
+            Assert.That(model.Candidate, Is.Null);
+            Assert.That(model.Selected, Is.EqualTo(new[] { marker }));
+            Assert.That(root.GetComponentsInChildren<GeoControlPointMarker>().Length, Is.EqualTo(profile.points.Length + 1));
+            Assert.That(marker.weight, Is.EqualTo(profile.points[0].weight));
+            Assert.That(extra.pointId, Is.EqualTo("Keep"));
+            Undo.PerformUndo();
+            Assert.That(root.GetComponentsInChildren<GeoControlPointMarker>().Length, Is.EqualTo(2));
+            Assert.That(marker.weight, Is.EqualTo(5));
+        }
+
+        [Test]
+        public void RestoredFloatPositionPreservesOriginalDoubleUntilMoved()
+        {
+            const double x = 3.14159265358979;
+            profile.points[0].localPosition = new GeoDouble3Settings(x, 0, 0);
+            model.Load(reference, profile);
+            model.Selected.Add(marker);
+            Assert.That(model.RestoreMarkers(marker.pointId, _ => true), Is.True, model.Error);
+            Assert.That(GeoCalibrationWorkbenchData.GetMarkerStatus(marker, profile).IsSynchronized, Is.True);
+            marker.weight = 3;
+            Assert.That(model.Build(), Is.True, model.Error);
+            Assert.That(model.Proposal.points[0].localPosition.x, Is.EqualTo(x));
+            marker.transform.localPosition += Vector3.right * .000001f;
+            Assert.That(model.Build(), Is.True, model.Error);
+            Assert.That(model.Proposal.points[0].localPosition.x, Is.Not.EqualTo(x));
+        }
+
+        [Test]
+        public void DuplicateSceneIdStopsBatchBeforeAnyWrites()
+        {
+            marker.weight = 4;
+            CreateMarker(profile.points[2]);
+            CreateMarker(profile.points[2]);
+            Assert.That(model.RestoreMarkers(null, _ => true), Is.False);
+            Assert.That(marker.weight, Is.EqualTo(4));
+            Assert.That(root.transform.childCount, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void SceneApplicationDoesNotWriteAssetAndApplicationStatusSeparatesBothStates()
         {
             string original = GeoCalibrationWorkbenchData.Json(profile);
             marker.weight = 2;
@@ -257,11 +401,8 @@ namespace SceneGeography.Tests
         }
 
         [Test]
-        public void FrameIdMismatchAndEmptyIdBlockCapture()
+        public void EmptyPointIdBlocksCapture()
         {
-            model.Draft.localFrameId = "wrong-frame";
-            Assert.That(model.Build(), Is.False);
-            model.Draft.localFrameId = reference.LocalFrameId;
             marker.pointId = "";
             Assert.That(model.Build(), Is.False);
         }
@@ -529,6 +670,44 @@ namespace SceneGeography.Tests
         }
 
         [UnityTest]
+        public IEnumerator WorkbenchPreviewsHiddenAnchorReplacementAndBindsWithoutWriting()
+        {
+            var other = CreateMarker(profile.points[0]);
+            other.pointId = "B";
+            marker.gameObject.SetActive(false);
+            var copy = Object.Instantiate(profile);
+            AssetDatabase.CreateAsset(copy, folder + "/Other.asset");
+            string baseline = GeoCalibrationWorkbenchData.Json(copy);
+            var window = ScriptableObject.CreateInstance<GeoCalibrationWorkbench>();
+            try
+            {
+                window.ShowUtility();
+                yield return null;
+                typeof(GeoCalibrationWorkbench).GetMethod("SetContext", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(window, new object[] { reference, copy, null });
+                yield return null;
+                var ui = window.rootVisualElement;
+                Submit(ui.Q<Button>("select-visible-" + reference.GetInstanceID()));
+                yield return null;
+                Assert.That(ui.Q<Toggle>("capture-" + marker.GetInstanceID()).value, Is.False);
+                Assert.That(ui.Q<Toggle>("capture-" + other.GetInstanceID()).value, Is.True);
+                Assert.That(ui.Q<Label>("sync-" + marker.GetInstanceID()).text, Does.Contain("将由 B 替换"));
+                Assert.That(ui.Q<Label>("sync-" + other.GetInstanceID()).text, Does.Contain("将替换 " + marker.pointId));
+                Assert.That(ui.Q<Button>("save-profile").enabledSelf, Is.True);
+                ui.Q<Toggle>("keep-selected-only").value = true;
+                Assert.That(ui.Q<Label>("check-quality").text, Does.Contain("无法验证比例和航向"));
+                Assert.That(ui.Q<Button>("save-profile").enabledSelf, Is.True);
+                ui.Q<Toggle>("keep-selected-only").value = false;
+                Submit(ui.Q<Button>("bind-existing"));
+                yield return null;
+                Assert.That(GeoCalibrationWorkbenchData.AssignedProfile(reference), Is.EqualTo(copy));
+                Assert.That(GeoCalibrationWorkbenchData.Json(copy), Is.EqualTo(baseline));
+                Assert.That(reference.IsInitialized, Is.False);
+            }
+            finally { window.DiscardChanges(); window.Close(); }
+        }
+
+        [UnityTest]
         public IEnumerator VisibleMarkerSelectionDoesNotClearHiddenControlPoints()
         {
             var other = CreateMarker(profile.points[1]);
@@ -640,11 +819,16 @@ namespace SceneGeography.Tests
                 var toolbar = rootElement.Q<Toolbar>("main-toolbar");
                 Assert.That(toolbar, Is.Not.Null);
                 Assert.That(toolbar.Query<ObjectField>().ToList(), Is.Empty, "顶部只放操作，不再放 Reference 选择框。");
-                Assert.That(toolbar.Query<Button>().ToList().Select(x => x.text), Does.Contain("读取当前场景").And.Contain("刷新场景").And.Contain("保存并应用"));
+                Assert.That(toolbar.Query<Button>().ToList().Select(x => x.text), Does.Contain("读取当前场景").And.Contain("刷新场景"));
+                var actions = rootElement.Q<Toolbar>("calibration-actions");
+                Assert.That(actions.Query<Button>().ToList().Select(x => x.text), Does.Contain("保存并应用"));
                 Assert.That(rootElement.Query<Button>().ToList().Any(x => x.text == "查看／定位配置资产"), Is.False);
                 Assert.That(rootElement.Q("scene-browser"), Is.Not.Null);
                 Assert.That(rootElement.Q("work-details"), Is.Not.Null);
-                var button = toolbar.Query<Button>().ToList().Single(x => x.text == "计算候选");
+                Assert.That(rootElement.Q<Button>("restore-all"), Is.Not.Null);
+                Assert.That(rootElement.Q<Button>("create-marker-" + profile.points[1].id), Is.Not.Null);
+                Assert.That(rootElement.Q<Button>("restore-" + marker.GetInstanceID()), Is.Not.Null);
+                var button = actions.Query<Button>().ToList().Single(x => x.text == "计算候选");
                 using (var submit = NavigationSubmitEvent.GetPooled())
                 {
                     submit.target = button;
@@ -654,8 +838,11 @@ namespace SceneGeography.Tests
                 var work = (GeoCalibrationWorkbenchModel)typeof(GeoCalibrationWorkbench)
                     .GetField("model", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 Assert.That(work.Candidate, Is.Not.Null, work.Error);
+                Assert.That(rootElement.Q<Label>("check-quality").text, Does.Contain("独立 Check"));
                 Assert.That(reference.IsInitialized, Is.False);
-                Assert.That(rootElement.Query<Button>().ToList().Single(x => x.text == "应用候选（仅预览）").enabledSelf, Is.True);
+                Assert.That(rootElement.Query<Button>().ToList().Single(x => x.text == "应用到场景").enabledSelf, Is.True);
+                rootElement.Q<Foldout>("parameters").value = true;
+                yield return null;
                 var heading = rootElement.Q<PropertyField>("draft-boundHeadingDegrees").Q<DoubleField>();
                 Assert.That(heading, Is.Not.Null);
                 Assert.That(heading.enabledInHierarchy, Is.True);
@@ -670,12 +857,12 @@ namespace SceneGeography.Tests
                 var saveButton = rootElement.Query<Button>().ToList().Single(x => x.text == "保存并应用");
                 Assert.That(saveButton.worldBound.yMax, Is.LessThanOrEqualTo(rootElement.worldBound.yMax));
                 Assert.That(saveButton.layout.height, Is.GreaterThan(20));
-                Assert.That(saveButton.worldBound.yMax, Is.LessThanOrEqualTo(rootElement.Q("main-split").worldBound.yMin));
+                Assert.That(saveButton.worldBound.yMin, Is.GreaterThanOrEqualTo(rootElement.Q("main-split").worldBound.yMax));
                 Assert.That(rootElement.Q("status-line").worldBound.yMin, Is.GreaterThanOrEqualTo(rootElement.Q("main-split").worldBound.yMax - 1));
                 window.position = new Rect(60, 60, 920, 580);
                 yield return null;
                 yield return null;
-                Assert.That(toolbar.Query<Button>().ToList().All(x => x.worldBound.xMax <= rootElement.worldBound.xMax + 1), Is.True);
+                Assert.That(actions.Query<Button>().ToList().All(x => x.worldBound.xMax <= rootElement.worldBound.xMax + 1), Is.True);
                 Assert.That(rootElement.Q("status-line").worldBound.yMax, Is.LessThanOrEqualTo(rootElement.worldBound.yMax + 1));
             }
             finally { window.DiscardChanges(); window.Close(); }

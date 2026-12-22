@@ -17,7 +17,6 @@ namespace SceneGeography.Tests
             other = new GameObject("Regression target");
             reference = host.AddComponent<GeoReference>();
             reference.TrySetRoot(root.transform, out _);
-            reference.TrySetLocalFrameId(GeoTestData.FrameId, out _);
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
             GeoTestData.FillProfile(profile, GeoCalibrationMode.Upright);
         }
@@ -42,20 +41,12 @@ namespace SceneGeography.Tests
             Assert.That(reference.TryInitialize(Request(), out _, out var error), Is.True, error.ToString());
         }
 
-        [TestCase("root")]
-        [TestCase("localFrameId")]
-        public void InspectorIdentityChangesExpireCandidate(string field)
+        [Test]
+        public void InspectorRootChangesExpireCandidate()
         {
             Assert.That(reference.TryPrepareCalibration(Request(), out var candidate, out _, out _), Is.True);
             var serialized = new SerializedObject(reference);
-            if (field == "root")
-            {
-                serialized.FindProperty(field).objectReferenceValue = other.transform;
-            }
-            else
-            {
-                serialized.FindProperty(field).stringValue = "different-frame";
-            }
+            serialized.FindProperty("root").objectReferenceValue = other.transform;
 
             serialized.ApplyModifiedPropertiesWithoutUndo();
             Assert.That(reference.TryApplyCalibration(candidate, out var error), Is.False);

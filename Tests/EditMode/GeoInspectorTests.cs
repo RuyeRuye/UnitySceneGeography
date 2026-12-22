@@ -202,7 +202,6 @@ namespace SceneGeography.Tests
             {
                 var reference = host.AddComponent<GeoReference>();
                 GeoTestData.FillProfile(profile, GeoCalibrationMode.Upright);
-                reference.TrySetLocalFrameId(profile.localFrameId, out _);
                 var anchor = poi.AddComponent<GeoAnchor>();
                 var serialized = new SerializedObject(anchor);
                 serialized.FindProperty("reference").objectReferenceValue = reference;
@@ -216,7 +215,6 @@ namespace SceneGeography.Tests
                 Assert.That(anchor.LastError.IsNone, Is.True);
                 Assert.That(scene.isDirty, Is.True);
                 Assert.That(GeoInspectorRules.IsEditable(reference, "root"), Is.False);
-                Assert.That(GeoInspectorRules.IsEditable(reference, "localFrameId"), Is.False);
                 reference.Clear();
                 Assert.That(GeoInspectorRules.IsEditable(reference, "root"), Is.True);
             }

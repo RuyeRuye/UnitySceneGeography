@@ -60,8 +60,8 @@ namespace SceneGeography
         InvalidRootTransform,
         InvalidTargetParentTransform,
         OutOfConfiguredRange,
-        LocalFrameIdMismatch,
-        DegenerateLookDirection,
+        // 保留旧错误码的数值空位，避免已持久化的诊断被解释成其他错误。
+        DegenerateLookDirection = 27,
         MissingLookTarget,
         CyclicTransformBinding,
         InvalidModelCorrection,
@@ -69,8 +69,7 @@ namespace SceneGeography
         MissingReference,
         RootChangeRequiresClear,
         StaleCalibrationCandidate,
-        LocalFrameIdChangeRequiresClear,
-        ReentrantMutation
+        ReentrantMutation = 36
     }
 
     /// <summary>不抛异常的 Try API 返回的错误；成功时为默认值，失败输出不可作为有效坐标使用。</summary>

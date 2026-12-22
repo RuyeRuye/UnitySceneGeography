@@ -18,7 +18,6 @@ namespace SceneGeography.Tests
             profile = ScriptableObject.CreateInstance<GeoCalibrationProfile>();
             GeoTestData.FillProfile(profile, GeoCalibrationMode.Upright);
             Assert.That(reference.TrySetRoot(rootObject.transform, out _), Is.True);
-            Assert.That(reference.TrySetLocalFrameId(GeoTestData.FrameId, out _), Is.True);
         }
 
         [TearDown]

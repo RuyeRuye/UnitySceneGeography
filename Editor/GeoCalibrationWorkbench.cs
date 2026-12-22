@@ -21,10 +21,11 @@ namespace SceneGeography.Editor
         ObjectField profileField;
         ScrollView markers;
         VisualElement settings, markerEditor;
-        Label summary, application, profileOnly, status, sceneSummary;
+        Button bindOnly;
+        Label validation, modeInfo, summary, application, profileOnly, status, sceneSummary;
         Toggle replace, bind;
         Button calculate, save, apply, saveApply, saveAs;
-        readonly Dictionary<GeoControlPointMarker, Label> markerLabels = new Dictionary<GeoControlPointMarker, Label>();
+        readonly Dictionary<GeoControlPointMarker, (Label status, Foldout changes, Label values, Button restore)> markerLabels = new Dictionary<GeoControlPointMarker, (Label, Foldout, Label, Button)>();
         readonly Dictionary<string, PropertyField> settingFields = new Dictionary<string, PropertyField>();
         readonly List<SerializedObject> objectSerialized = new List<SerializedObject>();
         readonly Dictionary<PropertyField, UnityEngine.Component> objectFields = new Dictionary<PropertyField, UnityEngine.Component>();
@@ -178,6 +179,8 @@ namespace SceneGeography.Editor
         {
             if (!ConfirmDiscard()) return;
             ReleaseBindings();
+            // 切换目标后不能沿用上一个资产的绑定授权。
+            if (bind != null && (value != reference || target != profile)) bind.SetValueWithoutNotify(false);
             reference = value; profile = target;
             operationMessage = null; operationFailed = false;
             selection = points == null ? new List<GeoControlPointMarker>() : points.ToList();
@@ -269,7 +272,7 @@ namespace SceneGeography.Editor
             if (!model.Build()) return false;
             if (model.Removed.Count == 0) return true;
             string message = GeoEditorLocalization.Tr("Update the target Profile (no scene objects will be deleted):") + Environment.NewLine +
-                GeoEditorLocalization.Format("Add {0}, update {1}, replace {2}, remove {3}.", model.Added, model.Updated, model.PointEdits.replacements.Count, Math.Max(0, model.Removed.Count - model.PointEdits.replacements.Count)) + Environment.NewLine +
+                GeoEditorLocalization.Format("Add {0}, update {1}, replace {2}, remove {3}.", model.Added, model.Updated, model.ReplacementCount, Math.Max(0, model.Removed.Count - model.ReplacementCount)) + Environment.NewLine +
                 model.PointChangeDetails() + Environment.NewLine + GeoEditorLocalization.Tr("Asset changes can be undone, but the active calibration must be calculated and applied again.");
             return EditorUtility.DisplayDialog(GeoEditorLocalization.Tr("Confirm control point changes"), message, GeoEditorLocalization.Tr("Confirm and save"), GeoEditorLocalization.Tr("Cancel"));
         }

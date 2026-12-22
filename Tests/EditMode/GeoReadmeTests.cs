@@ -47,7 +47,6 @@ namespace SceneGeography.Tests
             {
                 var reference = host.AddComponent<GeoReference>();
                 GeoTestData.FillProfile(profile, GeoCalibrationMode.Upright);
-                reference.TrySetLocalFrameId(profile.localFrameId, out _);
                 Assert.That(
                     GeoRuntimeExamples.Initialize(reference, profile, out _, out var error),
                     Is.True,
@@ -141,7 +140,6 @@ namespace SceneGeography.Tests
                 Assert.That(local.Position.IsFinite, Is.True);
 
                 var reference = host.AddComponent<GeoReference>();
-                reference.TrySetLocalFrameId(profile.localFrameId, out _);
                 Assert.That(reference.TryInitialize(request, out _, out error), Is.True, error.ToString());
                 Assert.That(GeoNumericExamples.FromActiveReference(reference, coordinate, out var active, out error), Is.True, error.ToString());
                 Assert.That((active.Position - local.Position).Magnitude, Is.LessThan(.001));
@@ -159,7 +157,7 @@ namespace SceneGeography.Tests
         }
 
         [Test]
-        public void EditorExamplesCaptureAndPreviewWithoutSavingAssets()
+        public void EditorExamplesCaptureAndApplyWithoutSavingAssets()
         {
             var host = new GameObject("Readme editor reference");
             var point = new GameObject("Readme marker");
@@ -176,7 +174,7 @@ namespace SceneGeography.Tests
                     Is.True,
                     error.ToString());
                 Assert.That(
-                    GeoEditorExamples.Preview(reference, profile, out var report, out error),
+                    GeoEditorExamples.ApplyToScene(reference, profile, out var report, out error),
                     Is.True,
                     error.ToString());
                 Assert.That(report.Success, Is.True);
